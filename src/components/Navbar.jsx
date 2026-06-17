@@ -1,12 +1,12 @@
-import React, { useContext, useEffect, useState } from 'react';
+import React, { useContext } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { AuthContext } from '../context/AuthContext';
-import { Briefcase, FileText, LayoutDashboard, Settings, LogOut, Terminal, Bell, Shield } from 'lucide-react';
+import NotificationCenter from './NotificationCenter';
+import { Briefcase, FileText, LayoutDashboard, Settings, LogOut, Terminal, Shield } from 'lucide-react';
 
 export default function Navbar() {
   const { user, logout } = useContext(AuthContext);
   const location = useLocation();
-  const [unreadAlerts, setUnreadAlerts] = useState(2);
 
   const navItems = [
     { path: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
@@ -54,15 +54,8 @@ export default function Navbar() {
         {/* Profile and System Status Info */}
         <div className="flex items-center gap-4">
           
-          {/* Email notifications notifier */}
-          <div className="relative cursor-pointer hover:bg-[#141414]/10 p-2 border-2 border-[#141414] bg-transparent text-[#141414] transition-colors" onClick={() => setUnreadAlerts(0)}>
-            <Bell className="h-4 w-4" />
-            {unreadAlerts > 0 && (
-              <span className="absolute -top-1 -right-1 flex h-4.5 w-4.5 items-center justify-center rounded-none bg-red-700 text-[10px] font-bold text-white leading-none border border-white">
-                {unreadAlerts}
-              </span>
-            )}
-          </div>
+          {/* Real-time Event Stream hub */}
+          <NotificationCenter />
 
           <div className="text-right hidden sm:block">
             <p className="text-xs font-bold uppercase tracking-tight text-[#141414]">SIVA_DEV_ADMIN</p>

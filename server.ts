@@ -6,6 +6,8 @@ import multer from "multer";
 import pdfParse from "pdf-parse";
 import { GoogleGenAI, Type } from "@google/genai";
 import { createServer as createViteServer } from "vite";
+import http from "http";
+import { WebSocketServer, WebSocket } from "ws";
 
 // Initialize Gemini SDK with telemetry headers
 const ai = new GoogleGenAI({
@@ -21,6 +23,27 @@ const app = express();
 const PORT = 3000;
 
 app.use(express.json());
+
+// Real-Time Notification Socket Broadcaster
+let wss: WebSocketServer | null = null;
+const connectedClients = new Set<WebSocket>();
+
+function broadcastNotification(notification: any) {
+  if (!wss) return;
+  const payload = JSON.stringify({
+    event: "notification",
+    data: notification
+  });
+  for (const client of connectedClients) {
+    if (client.readyState === WebSocket.OPEN) {
+      try {
+        client.send(payload);
+      } catch (err) {
+        console.error("Error sending to websocket client:", err);
+      }
+    }
+  }
+}
 
 // In-Memory Data Store for Live Preview Session
 const db = {
@@ -94,6 +117,35 @@ const db = {
     },
   ] as any[],
   applications: [] as any[],
+  notifications: [
+    {
+      id: 1,
+      type: "match",
+      title: "New 92% Job Match",
+      message: "Java Full Stack Developer Intern / Associate at Cognizant Technology Solutions matches your active resume skills.",
+      timestamp: new Date(Date.now() - 1000 * 60 * 15).toISOString(),
+      link: "/jobs",
+      read: false
+    },
+    {
+      id: 2,
+      type: "status",
+      title: "Application Status Update",
+      message: "Your application at Cognizant Technology Solutions has been updated to 'Interview Invited'.",
+      timestamp: new Date(Date.now() - 1000 * 60 * 120).toISOString(),
+      link: "/applications",
+      read: true
+    },
+    {
+      id: 3,
+      type: "reply",
+      title: "Recruiter Email Received",
+      message: "New message from talent@cognizant.com: 'Cognizant Technical Match Interview Invitation'.",
+      timestamp: new Date(Date.now() - 1000 * 60 * 360).toISOString(),
+      link: "/applications",
+      read: false
+    }
+  ] as any[],
   agentLogs: [
     { timestamp: new Date().toLocaleTimeString(), message: "Multi-Agent Hub initialized." },
     { timestamp: new Date().toLocaleTimeString(), message: "Job Search Agent scheduled (hourly cadence)." },
@@ -224,6 +276,18 @@ app.post("/api/resumes/upload", upload.single("file"), async (req, res) => {
 
     logAgentActivity(`ATS Score checked: ${resumeObject.atsScore}/100. Keywords scanning complete.`);
 
+    const uploadedNotif = {
+      id: Date.now(),
+      type: "status",
+      title: "Active CV Parsed & Analyzed",
+      message: `Parsed file '${req.file.originalname}' successfully. ATS Score rated at ${resumeObject.atsScore}/100.`,
+      timestamp: new Date().toISOString(),
+      link: "/resume",
+      read: false
+    };
+    db.notifications.unshift(uploadedNotif);
+    broadcastNotification(uploadedNotif);
+
     res.json(resumeObject);
   } catch (error: any) {
     console.error("Gemini Parse failed, falling back to static structure:", error);
@@ -255,6 +319,19 @@ app.post("/api/resumes/upload", upload.single("file"), async (req, res) => {
     };
     db.resumes.push(fallbackResume);
     logAgentActivity(`ATS score generated (fallback mode): 82/100.`);
+
+    const uploadedNotifFallback = {
+      id: Date.now(),
+      type: "status",
+      title: "Active CV Parsed & Analyzed",
+      message: `Parsed file '${req.file.originalname}' successfully. ATS Score rated at 82/100.`,
+      timestamp: new Date().toISOString(),
+      link: "/resume",
+      read: false
+    };
+    db.notifications.unshift(uploadedNotifFallback);
+    broadcastNotification(uploadedNotifFallback);
+
     res.json(fallbackResume);
   }
 });
@@ -296,7 +373,19 @@ app.post("/api/jobs/scrape", async (req, res) => {
     logAgentActivity(`Processed 14 public LinkedIn job cards.`);
     logAgentActivity(`Processed 8 Naukri openings.`);
     logAgentActivity(`Deduplicated 3 overlapping entries. Saved fresh results.`);
-  }, 100);
+
+    const scrapeNotif = {
+      id: Date.now(),
+      type: "match",
+      title: "Scraper Agent Finished Crawling",
+      message: `Crawled and deduplicated 22 vacancies across LinkedIn, Naukri, and Indeed for '${keywords || "Java Developer"}'.`,
+      timestamp: new Date().toISOString(),
+      link: "/jobs",
+      read: false
+    };
+    db.notifications.unshift(scrapeNotif);
+    broadcastNotification(scrapeNotif);
+  }, 3500);
 
   res.json(db.jobs);
 });
@@ -329,6 +418,19 @@ app.post("/api/jobs/match-all", async (req, res) => {
     logAgentActivity(`Analyzed: ${job.company} - ${job.title}. Match rate: ${job.matchScore}%`);
   }
 
+  const topJob = db.jobs.reduce((prev: any, current: any) => (prev.matchScore > current.matchScore) ? prev : current, db.jobs[0]);
+  const matchNotif = {
+    id: Date.now(),
+    type: "match",
+    title: "AI Custom Match Completed",
+    message: `Analyzed ${db.jobs.length} jobs. High-compatibility match found: ${topJob.title} at ${topJob.company} (${topJob.matchScore}% match).`,
+    timestamp: new Date().toISOString(),
+    link: "/jobs",
+    read: false
+  };
+  db.notifications.unshift(matchNotif);
+  broadcastNotification(matchNotif);
+
   res.json(db.jobs);
 });
 
@@ -356,6 +458,18 @@ app.post("/api/applications/apply", async (req, res) => {
   db.applications.push(appItem);
   job.isApplied = true;
 
+  const applyNotif = {
+    id: Date.now(),
+    type: "status",
+    title: "Apply Automation Blocked",
+    message: `Playwright automation for ${job.company} is paused. Please provide physical signature / human submit confirmation.`,
+    timestamp: new Date().toISOString(),
+    link: "/applications",
+    read: false
+  };
+  db.notifications.unshift(applyNotif);
+  broadcastNotification(applyNotif);
+
   res.json(appItem);
 });
 
@@ -364,6 +478,19 @@ app.post("/api/applications/confirm-submit", (req, res) => {
   const { appId } = req.body;
   logAgentActivity(`Human confirmation received! Automation clicks final Submit button.`);
   logAgentActivity(`Application sent securely to site endpoint hooks. Status: SUCCESS.`);
+  
+  const confirmNotif = {
+    id: Date.now(),
+    type: "status",
+    title: "Application Portal Submitted",
+    message: `Chromium successfully closed session buffer. Resume uploaded and tracked in active CRM.`,
+    timestamp: new Date().toISOString(),
+    link: "/applications",
+    read: false
+  };
+  db.notifications.unshift(confirmNotif);
+  broadcastNotification(confirmNotif);
+
   res.json({ success: true, message: "Human confirmation recorded successfully." });
 });
 
@@ -520,6 +647,47 @@ app.put("/api/applications/:id/status", (req, res) => {
   res.json({ success: true, app });
 });
 
+// 12. Real-time Notifications APIs
+app.get("/api/notifications", (req, res) => {
+  res.json(db.notifications);
+});
+
+app.post("/api/notifications/:id/read", (req, res) => {
+  const id = Number(req.params.id);
+  const notif = db.notifications.find((n) => n.id === id);
+  if (notif) {
+    notif.read = true;
+  }
+  res.json({ success: true, notifications: db.notifications });
+});
+
+app.post("/api/notifications/read-all", (req, res) => {
+  db.notifications.forEach((n) => n.read = true);
+  res.json({ success: true, notifications: db.notifications });
+});
+
+app.post("/api/notifications/clear", (req, res) => {
+  db.notifications = db.notifications.filter((n) => !n.read);
+  res.json({ success: true, notifications: db.notifications });
+});
+
+app.post("/api/notifications/test-trigger", (req, res) => {
+  const { type, title, message } = req.body;
+  const newNotif = {
+    id: Date.now(),
+    type: type || "system",
+    title: title || "Live Portal Alert",
+    message: message || "Master Orchestrator successfully processed backend jobs.",
+    timestamp: new Date().toISOString(),
+    link: type === "match" ? "/jobs" : type === "status" || type === "reply" ? "/applications" : "/",
+    read: false
+  };
+  db.notifications.unshift(newNotif);
+  broadcastNotification(newNotif);
+  logAgentActivity(`WebSocket Test-Event Triggered: [${newNotif.type.toUpperCase()}] ${newNotif.title}`);
+  res.json({ success: true, notification: newNotif });
+});
+
 // Configure Vite integration for Full Stack previews
 async function startServer() {
   if (process.env.DISABLE_HMR === "true" || process.env.NODE_ENV === "production") {
@@ -545,8 +713,34 @@ async function startServer() {
     app.use(vite.middlewares);
   }
 
-  app.listen(PORT, "0.0.0.0", () => {
-    console.log(`[Multi-Agent Express Backend] Running on http://localhost:${PORT}`);
+  const server = http.createServer(app);
+
+  wss = new WebSocketServer({ server });
+  wss.on("connection", (ws: WebSocket) => {
+    connectedClients.add(ws);
+    logAgentActivity(`WebSocket connection established (${connectedClients.size} active clients)`);
+    
+    ws.on("close", () => {
+      connectedClients.delete(ws);
+      logAgentActivity(`WebSocket client disconnected (${connectedClients.size} active clients)`);
+    });
+
+    ws.on("error", (err) => {
+      console.error("WebSocket client error:", err);
+      connectedClients.delete(ws);
+    });
+
+    // Send a welcome system notification
+    ws.send(JSON.stringify({
+      event: "welcome",
+      data: {
+        message: "Connected to AI Career OS WebSocket Hub"
+      }
+    }));
+  });
+
+  server.listen(PORT, "0.0.0.0", () => {
+    console.log(`[Multi-Agent Express Backend & WebSocket] Running on http://localhost:${PORT}`);
   });
 }
 
