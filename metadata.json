@@ -1,0 +1,6 @@
+{
+  "name": "AI Job Application Agent",
+  "description": "An autonomous multi-agent job application orchestrator that reads resumes, crawls active boards, scores fits, tailors documentation, and carries out submissions.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
