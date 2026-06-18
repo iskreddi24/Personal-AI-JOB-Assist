@@ -1,13 +1,18 @@
 package com.siva.aijobagent.entity;
 
 import jakarta.persistence.*;
+import jakarta.validation.constraints.*;
 import lombok.*;
 import org.hibernate.annotations.CreationTimestamp;
 import java.time.LocalDateTime;
 
 @Entity
-@Table(name = "job_applications")
-@Data
+@Table(name = "job_applications", indexes = {
+    @Index(name = "idx_user_job", columnList = "user_id,job_id"),
+    @Index(name = "idx_status", columnList = "status")
+})
+@Getter
+@Setter
 @NoArgsConstructor
 @AllArgsConstructor
 @Builder
@@ -16,11 +21,11 @@ public class JobApplication {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @ManyToOne(fetch = FetchType.LAZY)
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "user_id", nullable = false)
     private User user;
 
-    @ManyToOne(fetch = FetchType.LAZY)
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "job_id", nullable = false)
     private Job job;
 
@@ -28,28 +33,26 @@ public class JobApplication {
     @JoinColumn(name = "resume_id")
     private Resume resume;
 
-    @Builder.Default
-    private String status = "Applied"; // "Applied", "Assessment", "Interview", "Rejected", "Offer"
+    @Column(length = 100, columnDefinition = "VARCHAR(100) DEFAULT 'Applied'")
+    private String status;
 
-    @Column(name = "application_url")
+    @Column(length = 512)
     private String applicationUrl;
 
-    @Lob
-    @Column(name = "cover_letter", columnDefinition = "LONGTEXT")
+    @Column(columnDefinition = "LONGTEXT")
     private String coverLetter;
 
     @CreationTimestamp
-    @Column(name = "applied_at", updatable = false)
+    @Column(nullable = false, updatable = false)
     private LocalDateTime appliedAt;
 
-    @Column(name = "interview_date")
+    @Column
     private LocalDateTime interviewDate;
 
-    @Lob
-    @Column(name = "interview_notes", columnDefinition = "LONGTEXT")
+    @Column(columnDefinition = "LONGTEXT")
     private String interviewNotes;
 
     @CreationTimestamp
-    @Column(name = "created_at", updatable = false)
+    @Column(nullable = false, updatable = false)
     private LocalDateTime createdAt;
 }
