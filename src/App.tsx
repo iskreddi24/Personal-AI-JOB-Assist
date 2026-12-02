@@ -1,50 +1,69 @@
-import React, { useContext } from 'react';
+import React from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
-import { AuthProvider, AuthContext } from './context/AuthContext';
-import { NotificationProvider } from './context/NotificationContext';
-import Navbar from './components/Navbar';
-import Login from './pages/Login';
-import Dashboard from './pages/Dashboard';
-import ResumeUpload from './pages/ResumeUpload';
-import JobSearch from './pages/JobSearch';
-import Applications from './pages/Applications';
-import Settings from './pages/Settings';
+import { ErrorBoundary } from './components/ErrorBoundary';
+import { AuthProvider, useAuth } from './context/AuthContext';
+import { WorkspaceProvider } from './context/WorkspaceContext';
+import { AppShell } from './components/AppShell';
+import { LoginPage } from './pages/LoginPage';
+import { DashboardPage } from './pages/DashboardPage';
+import { AssistantPage } from './pages/AssistantPage';
+import { DiscoverJobsPage } from './pages/DiscoverJobsPage';
+import { JobMatchesPage } from './pages/JobMatchesPage';
+import { ResumeStudioPage } from './pages/ResumeStudioPage';
+import { ApplicationsPage } from './pages/ApplicationsPage';
+import { InterviewPrepPage } from './pages/InterviewPrepPage';
+import { CompaniesPage } from './pages/CompaniesPage';
+import { CommunicationsPage } from './pages/CommunicationsPage';
+import { AutomationPage } from './pages/AutomationPage';
+import { CareerProfilePage } from './pages/CareerProfilePage';
+import { SettingsPage } from './pages/SettingsPage';
 
-function ProtectedLayout() {
-  const { user } = useContext(AuthContext);
+const ProtectedWorkspace: React.FC = () => {
+  const { user, loading } = useAuth();
+
+  if (loading) {
+    return (
+      <div className="min-h-screen bg-[#F8FAFC] flex items-center justify-center text-sm text-slate-500">
+        Verifying private workspace session...
+      </div>
+    );
+  }
 
   if (!user) {
-    return <Navigate to="/login" replace />;
+    return <LoginPage />;
   }
 
   return (
-    <div className="min-h-screen bg-[#E4E3E0] text-[#141414] flex flex-col antialiased">
-      <Navbar />
-      <main className="flex-1">
+    <WorkspaceProvider>
+      <AppShell>
         <Routes>
-          <Route path="/dashboard" element={<Dashboard />} />
-          <Route path="/resume" element={<ResumeUpload />} />
-          <Route path="/jobs" element={<JobSearch />} />
-          <Route path="/applications" element={<Applications />} />
-          <Route path="/settings" element={<Settings />} />
+          <Route path="/dashboard" element={<DashboardPage />} />
+          <Route path="/assistant" element={<AssistantPage />} />
+          <Route path="/discover" element={<DiscoverJobsPage />} />
+          <Route path="/matches" element={<JobMatchesPage />} />
+          <Route path="/resumes" element={<ResumeStudioPage />} />
+          <Route path="/applications" element={<ApplicationsPage />} />
+          <Route path="/interview-prep" element={<InterviewPrepPage />} />
+          <Route path="/companies" element={<CompaniesPage />} />
+          <Route path="/communications" element={<CommunicationsPage />} />
+          <Route path="/automation" element={<AutomationPage />} />
+          <Route path="/profile" element={<CareerProfilePage />} />
+          <Route path="/settings" element={<SettingsPage />} />
           <Route path="*" element={<Navigate to="/dashboard" replace />} />
         </Routes>
-      </main>
-    </div>
+      </AppShell>
+    </WorkspaceProvider>
   );
-}
+};
 
 export default function App() {
   return (
-    <AuthProvider>
-      <NotificationProvider>
+    <ErrorBoundary>
+      <AuthProvider>
         <BrowserRouter>
-          <Routes>
-            <Route path="/login" element={<Login />} />
-            <Route path="/*" element={<ProtectedLayout />} />
-          </Routes>
+          <ProtectedWorkspace />
         </BrowserRouter>
-      </NotificationProvider>
-    </AuthProvider>
+      </AuthProvider>
+    </ErrorBoundary>
   );
 }

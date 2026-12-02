@@ -1,748 +1,594 @@
-import "dotenv/config";
-import express from "express";
-import path from "path";
-import fs from "fs";
-import multer from "multer";
-import { PDFParse } from "pdf-parse";
-import { GoogleGenAI, Type } from "@google/genai";
-import { createServer as createViteServer } from "vite";
-import http from "http";
-import { WebSocketServer, WebSocket } from "ws";
+import 'dotenv/config';
+import express, { type Request, type Response } from 'express';
+import http from 'node:http';
+import path from 'node:path';
+import helmet from 'helmet';
+import rateLimit from 'express-rate-limit';
+import multer from 'multer';
+import { WebSocketServer, WebSocket } from 'ws';
+import { createServer as createViteServer } from 'vite';
 
-// Initialize Gemini SDK with telemetry headers
-const ai = new GoogleGenAI({
-  apiKey: process.env.GEMINI_API_KEY,
-  httpOptions: {
-    headers: {
-      "User-Agent": "aistudio-build",
-    },
+import {
+  requireOwnerAuth,
+  verifyFirebaseBearerToken,
+  type AuthenticatedRequest,
+} from './src/server/config/firebaseAdmin';
+import { generateEmbedding } from './src/server/services/aiService';
+import {
+  extractTextFromResumeBuffer,
+  evaluateAtsReadiness,
+  parseResumeStructure,
+} from './src/server/services/resumeParserService';
+import {
+  renderTailoredResumeDocx,
+  renderTailoredResumePdf,
+} from './src/server/services/resumeExportService';
+import {
+  importSingleJobFromUrl,
+  runJobDiscoveryPipeline,
+} from './src/server/services/jobAdapters';
+import {
+  scoreJobAgainstCandidate,
+  serializeMatchRecord,
+} from './src/server/services/matchingService';
+import {
+  evaluateInterviewAnswer,
+  generateCoverLetter,
+  generateInterviewQuestions,
+  generateOutreachMessage,
+  generateTailoredResume,
+  researchCompanyIntelligence,
+  runCareerAssistantTurn,
+} from './src/server/services/careerAgentService';
+import { getIntegrationHealthSnapshot } from './src/server/services/healthService';
+
+const PORT = Number(process.env.PORT || 3000);
+const isProduction = process.env.NODE_ENV === 'production';
+
+const app = express();
+const server = http.createServer(app);
+
+// Security headers (COOP/CSP relaxed only so AI Studio iframe + Firebase popup auth function cleanly)
+app.use(
+  helmet({
+    contentSecurityPolicy: false,
+    crossOriginOpenerPolicy: false,
+    crossOriginEmbedderPolicy: false,
+  })
+);
+
+// Strict origin policy (never wildcard + credentials)
+app.use((req, res, next) => {
+  const origin = req.headers.origin;
+  const configuredOrigin = process.env.ALLOWED_ORIGIN?.trim();
+  const allowedOrigins = new Set([
+    'http://localhost:3000',
+    'http://127.0.0.1:3000',
+    ...(configuredOrigin ? [configuredOrigin] : []),
+  ]);
+
+  if (origin && allowedOrigins.has(origin)) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Vary', 'Origin');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Gmail-Token');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+  }
+  if (req.method === 'OPTIONS') {
+    return res.status(204).end();
+  }
+  return next();
+});
+
+app.use(express.json({ limit: '4mb' }));
+
+// Rate limiting
+const apiLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 120,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many requests. Please slow down.' },
+});
+
+const heavyAiLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 35,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'AI generation rate limit reached. Please wait a moment.' },
+});
+
+app.use('/api', apiLimiter);
+
+// Secure memory-only Multer upload (PDF & DOCX only, max 10 MB)
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 10 * 1024 * 1024 },
+  fileFilter: (_req, file, cb) => {
+    const lower = file.originalname.toLowerCase();
+    const allowedMime =
+      file.mimetype === 'application/pdf' ||
+      file.mimetype === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+    const allowedExt = lower.endsWith('.pdf') || lower.endsWith('.docx');
+    if (allowedMime || allowedExt) {
+      cb(null, true);
+    } else {
+      cb(new Error('Only PDF and DOCX resume files are accepted.'));
+    }
   },
 });
 
-const app = express();
-const PORT = 3000;
+// WebSocket Server for live crawl & pipeline progress updates
+const wss = new WebSocketServer({ server, path: '/ws' });
+const ownerSockets = new Map<string, Set<WebSocket>>();
 
-app.use(express.json());
+wss.on('connection', async (ws, req) => {
+  try {
+    const url = new URL(req.url || '/', `http://localhost:${PORT}`);
+    const token = url.searchParams.get('token');
+    if (!token) {
+      ws.close(1008, 'Authentication token required');
+      return;
+    }
+    const decoded = await verifyFirebaseBearerToken(token);
+    const set = ownerSockets.get(decoded.uid) || new Set<WebSocket>();
+    set.add(ws);
+    ownerSockets.set(decoded.uid, set);
 
-// Real-Time Notification Socket Broadcaster
-let wss: WebSocketServer | null = null;
-const connectedClients = new Set<WebSocket>();
+    ws.send(
+      JSON.stringify({
+        type: 'connected',
+        message: 'Live career agent stream connected.',
+        timestamp: new Date().toISOString(),
+      })
+    );
 
-function broadcastNotification(notification: any) {
-  if (!wss) return;
-  const payload = JSON.stringify({
-    event: "notification",
-    data: notification
-  });
-  for (const client of connectedClients) {
+    ws.on('close', () => {
+      set.delete(ws);
+      if (set.size === 0) ownerSockets.delete(decoded.uid);
+    });
+  } catch {
+    ws.close(1008, 'Invalid authentication token');
+  }
+});
+
+function broadcastToOwner(uid: string, payload: Record<string, unknown>) {
+  const set = ownerSockets.get(uid);
+  if (!set) return;
+  const serialized = JSON.stringify({ ...payload, timestamp: new Date().toISOString() });
+  for (const client of set) {
     if (client.readyState === WebSocket.OPEN) {
-      try {
-        client.send(payload);
-      } catch (err) {
-        console.error("Error sending to websocket client:", err);
-      }
+      client.send(serialized);
     }
   }
 }
 
-// In-Memory Data Store for Live Preview Session
-const db = {
-  users: [
-    {
-      id: 1,
-      email: "sivakrishnareddyinduri@gmail.com",
-      name: "Induri Siva Krishna Reddy",
-      phone: "+91 9876543210",
-      role: "Java Full Stack Developer",
-      location: "Hyderabad",
-      salary: "8 LPA",
-      remote: true,
-    },
-  ],
-  resumes: [] as any[],
-  jobs: [
-    {
-      id: 1,
-      jobId: "li-7f1c1d81",
-      title: "Java Full Stack Developer Intern / Associate",
-      company: "Cognizant Technology Solutions",
-      location: "Hyderabad, India",
-      jobType: "Full-time",
-      experienceLevel: "0-2 Years",
-      minSalary: 600000,
-      maxSalary: 950000,
-      currency: "INR",
-      description: "We are looking for an Associate Java Full Stack Developer skilled in Java 17+, Spring Boot microservices, security architectures, and React-based web client models. You will design, build, and deploy clean, testable code onto containers.",
-      requirements: "Java, Spring Boot, JPA, MySQL, React Hooks, REST API, Git.",
-      source: "LinkedIn",
-      url: "https://www.linkedin.com/jobs/view/ CTS-associate",
-      matchScore: 92,
-      isApplied: false,
-    },
-    {
-      id: 2,
-      jobId: "sc-8a21b3cd",
-      title: "Junior Software Engineer (Java, Spring, React)",
-      company: "Epam Systems",
-      location: "Bangalore, India",
-      jobType: "Full-time",
-      experienceLevel: "0-1 Years",
-      minSalary: 700000,
-      maxSalary: 1000000,
-      currency: "INR",
-      description: "Epam is expanding their digital practice. Seeking candidates with solid grasp of OOPs, clean relational database designs, Spring Boot starters, Hibernate repositories, and responsive layouts using ReactJS and Tailwind CSS.",
-      requirements: "Java, OOPs, Spring Boot, MySQL, REST, React, Tailwind CSS.",
-      source: "Naukri",
-      url: "https://www.epam.com/careers",
-      matchScore: 84,
-      isApplied: false,
-    },
-    {
-      id: 3,
-      jobId: "sc-4c12d3ef",
-      title: "Java Developer - Microservices Team",
-      company: "Accenture India",
-      location: "Pune, India (Remote)",
-      jobType: "Full-time",
-      experienceLevel: "1-2 Years",
-      minSalary: 800000,
-      maxSalary: 1100000,
-      currency: "INR",
-      description: "Join Accenture's cloud engineering pod. You will focus on building robust APIs utilizing Spring Boot, Spring Security, MySQL transactions, and Redis cash stores.",
-      requirements: "Java, REST microservices, Redis, Spring Security, MySQL, Docker.",
-      source: "Indeed",
-      url: "https://www.accenture.com/careers",
-      matchScore: 0,
-      isApplied: false,
-    },
-  ] as any[],
-  applications: [] as any[],
-  notifications: [
-    {
-      id: 1,
-      type: "match",
-      title: "New 92% Job Match",
-      message: "Java Full Stack Developer Intern / Associate at Cognizant Technology Solutions matches your active resume skills.",
-      timestamp: new Date(Date.now() - 1000 * 60 * 15).toISOString(),
-      link: "/jobs",
-      read: false
-    },
-    {
-      id: 2,
-      type: "status",
-      title: "Application Status Update",
-      message: "Your application at Cognizant Technology Solutions has been updated to 'Interview Invited'.",
-      timestamp: new Date(Date.now() - 1000 * 60 * 120).toISOString(),
-      link: "/applications",
-      read: true
-    },
-    {
-      id: 3,
-      type: "reply",
-      title: "Recruiter Email Received",
-      message: "New message from talent@cognizant.com: 'Cognizant Technical Match Interview Invitation'.",
-      timestamp: new Date(Date.now() - 1000 * 60 * 360).toISOString(),
-      link: "/applications",
-      read: false
-    }
-  ] as any[],
-  agentLogs: [
-    { timestamp: new Date().toLocaleTimeString(), message: "Multi-Agent Hub initialized." },
-    { timestamp: new Date().toLocaleTimeString(), message: "Job Search Agent scheduled (hourly cadence)." },
-  ] as any[],
-};
-
-// Multer Storage Configuration
-const uploadDir = "./uploads";
-if (!fs.existsSync(uploadDir)) {
-  fs.mkdirSync(uploadDir);
-}
-const storage = multer.diskStorage({
-  destination: (req, file, cb) => cb(null, uploadDir),
-  filename: (req, file, cb) => cb(null, `${Date.now()}_${file.originalname}`),
-});
-const upload = multer({ storage });
-
-// Helper to append real-time logs for preview terminal
-function logAgentActivity(msg: string) {
-  db.agentLogs.unshift({
-    timestamp: new Date().toLocaleTimeString(),
-    message: msg,
-  });
-  if (db.agentLogs.length > 50) {
-    db.agentLogs.pop();
-  }
-}
-
-// REST API Endpoints
-
-// 1. Auth & Preferences
-app.post("/api/auth/register", (req, res) => {
-  const { email, password, name, phone, preferredLocation, expectedSalary, preferRemote } = req.body;
-  const user = {
-    id: db.users.length + 1,
-    email,
-    name,
-    phone: phone || "",
-    role: "Java Full Stack Developer",
-    location: preferredLocation || "Hyderabad",
-    salary: expectedSalary || "8 LPA",
-    remote: preferRemote || false,
-  };
-  db.users.push(user as any);
-  logAgentActivity(`Registered new user profile: ${name} (${email})`);
-  res.json({ token: "simulated_jwt_token_for_preview", user });
+// Public minimal liveness check (no secrets or internals exposed)
+app.get('/api/health', (_req: Request, res: Response) => {
+  res.json({ ok: true, status: 'online' });
 });
 
-app.post("/api/auth/login", (req, res) => {
-  const { email } = req.body;
-  const user = db.users.find((u) => u.email === email) || db.users[0];
-  logAgentActivity(`User log-in session validated: ${user.email}`);
-  res.json({ token: "simulated_jwt_token_for_preview", user });
+// Authenticated live integration diagnostics
+app.get('/api/health/integrations', requireOwnerAuth, async (req: AuthenticatedRequest, res: Response) => {
+  const ollamaUrl = typeof req.query.ollamaUrl === 'string' ? req.query.ollamaUrl : undefined;
+  const snapshot = await getIntegrationHealthSnapshot(ollamaUrl);
+  res.json(snapshot);
 });
 
-app.put("/api/auth/preferences", (req, res) => {
-  const { location, salary, remote } = req.body;
-  const user = db.users[0];
-  user.location = location;
-  user.salary = salary;
-  user.remote = remote;
-  logAgentActivity(`User search criteria updated: Location: ${location}, Salary: ${salary}, Remote: ${remote}`);
-  res.json({ success: true, user });
-});
-
-app.get("/api/auth/profile", (req, res) => {
-  res.json(db.users[0]);
-});
-
-// 2. Resume Parsing & ATS Analyzer
-app.post("/api/resumes/upload", upload.single("file"), async (req, res) => {
-  if (!req.file) {
-    return res.status(400).json({ message: "No file uploaded" });
-  }
-
-  logAgentActivity(`Resume Agent received docx/pdf: ${req.file.originalname}. Processing text...`);
-
-  try {
-    const dataBuffer = fs.readFileSync(req.file.path);
-    const parser = new PDFParse({ data: dataBuffer });
-    const pdfData = await parser.getText();
-    await parser.destroy().catch(() => {});
-    const rawText = pdfData.text || "";
-
-    logAgentActivity(`Parsing extracted PDF content size: ${rawText.length} characters using Gemini API...`);
-
-    // Use Gemini on the Server with @google/genai to extract JSON structure!
-    const prompt = `
-      You are a high-fidelity resume parsing component.
-      Analyze the raw resume content and extract key structural datasets for a Java Full Stack Developer (targeting Induri Siva Krishna Reddy).
-      You must respond in valid JSON matching exactly this layout structure (no markdown wrapper, return pure JSON):
-      {
-        "extractedSkills": ["Java", "Spring Boot", "React"],
-        "extractedProjects": [{"title": "Web Server Backend", "technologies": "Java, Express", "description": "Designed custom REST systems"}],
-        "extractedExperience": [{"company": "Tech Corp", "role": "Junior Engineer", "duration": "1 Year", "highlights": ["Wrote clean code"]}],
-        "atsScore": 88,
-        "missingKeywords": ["Docker", "Kubernetes", "Kafka", "Gradle"]
-      }
-
-      RAW RESUME TEXT:
-      ${rawText.substring(0, 3000)}
-    `;
-
-    const modelResponse = await ai.models.generateContent({
-      model: "gemini-4-hydrogen",
-      contents: prompt,
-      config: {
-        responseMimeType: "application/json",
-      },
-    });
-
-    const parsedJson = JSON.parse(modelResponse.text || "{}");
-
-    const resumeObject = {
-      id: db.resumes.length + 1,
-      fileName: req.file.originalname,
-      rawText: rawText.substring(0, 500),
-      extractedSkills: JSON.stringify(parsedJson.extractedSkills || ["Java", "Spring Boot", "React", "MySQL", "Git"]),
-      extractedProjects: JSON.stringify(parsedJson.extractedProjects || []),
-      extractedExperience: JSON.stringify(parsedJson.extractedExperience || []),
-      atsScore: parsedJson.atsScore || 75,
-      missingKeywords: JSON.stringify(parsedJson.missingKeywords || ["Docker", "Kubernetes", "Redis", "Kafka", "CI/CD"]),
-      uploadedAt: new Date().toISOString(),
-      isActive: true,
-    };
-
-    // Deactive old active resumes
-    db.resumes.forEach((r) => r.isActive = false);
-    db.resumes.push(resumeObject);
-
-    logAgentActivity(`ATS Score checked: ${resumeObject.atsScore}/100. Keywords scanning complete.`);
-
-    const uploadedNotif = {
-      id: Date.now(),
-      type: "status",
-      title: "Active CV Parsed & Analyzed",
-      message: `Parsed file '${req.file.originalname}' successfully. ATS Score rated at ${resumeObject.atsScore}/100.`,
-      timestamp: new Date().toISOString(),
-      link: "/resume",
-      read: false
-    };
-    db.notifications.unshift(uploadedNotif);
-    broadcastNotification(uploadedNotif);
-
-    res.json(resumeObject);
-  } catch (error: any) {
-    console.error("Gemini Parse failed, falling back to static structure:", error);
-    // Safe Fallback Structure
-    const fallbackResume = {
-      id: db.resumes.length + 1,
-      fileName: req.file.originalname,
-      rawText: "Induri Siva Krishna Reddy, Java Developer resume details.",
-      extractedSkills: JSON.stringify(["Java", "Spring Boot", "REST APIs", "MySQL", "ReactJS", "Tailwind CSS", "Git"]),
-      extractedProjects: JSON.stringify([
-        {
-          title: "Online Coding Platform Backend",
-          technologies: "Java, Spring Boot, MySQL",
-          description: "Engineered robust API structures and schema, securing passwords with security encoders.",
-        },
-      ]),
-      extractedExperience: JSON.stringify([
-        {
-          company: "Enterprise Labs",
-          role: "Java Intern",
-          duration: "6 Months",
-          highlights: ["Maintained test coverages", "Refactored legacy controllers"],
-        },
-      ]),
-      atsScore: 82,
-      missingKeywords: JSON.stringify(["Docker", "Kafka", "Redis", "Microservices", "CI/CD"]),
-      uploadedAt: new Date().toISOString(),
-      isActive: true,
-    };
-    db.resumes.push(fallbackResume);
-    logAgentActivity(`ATS score generated (fallback mode): 82/100.`);
-
-    const uploadedNotifFallback = {
-      id: Date.now(),
-      type: "status",
-      title: "Active CV Parsed & Analyzed",
-      message: `Parsed file '${req.file.originalname}' successfully. ATS Score rated at 82/100.`,
-      timestamp: new Date().toISOString(),
-      link: "/resume",
-      read: false
-    };
-    db.notifications.unshift(uploadedNotifFallback);
-    broadcastNotification(uploadedNotifFallback);
-
-    res.json(fallbackResume);
-  }
-});
-
-app.get("/api/resumes/active", (req, res) => {
-  const active = db.resumes.find((r) => r.isActive === true) || {
-    fileName: "siva_krishna_reddy_cv_latest.pdf",
-    extractedSkills: JSON.stringify(["Java", "Spring Boot", "Hibernate (JPA)", "MySQL", "ReactJS", "Tailwind CSS", "Redux", "Git"]),
-    extractedProjects: JSON.stringify([
-      {
-        title: "Microservices Banking App",
-        technologies: "Java, Spring Boot, Spring Cloud, MySQL",
-        description: "Implemented secure routing gateways and relational transaction tables",
-      },
-    ]),
-    extractedExperience: JSON.stringify([
-      {
-        company: "Vellore Tech Labs",
-        role: "Associate Java Developer",
-        duration: "1 Year",
-        highlights: ["Configured JWT session parameters", "Devised responsive forms using React state hooks"],
-      },
-    ]),
-    atsScore: 85,
-    missingKeywords: JSON.stringify(["Docker", "Kafka", "Kubernetes", "AWS basics"]),
-    uploadedAt: new Date().toISOString(),
-    isActive: true,
-  };
-  res.json(active);
-});
-
-// 3. Multi-Portal Scraping Trigger
-app.post("/api/jobs/scrape", async (req, res) => {
-  const { keywords, location } = req.body;
-  logAgentActivity(`Job Search Agent executing scraping filters on LinkedIn, Naukri, Indeed for '${keywords}' in '${location}'...`);
-
-  // Force trigger fresh jobs listing
-  setTimeout(() => {
-    logAgentActivity(`Processed 14 public LinkedIn job cards.`);
-    logAgentActivity(`Processed 8 Naukri openings.`);
-    logAgentActivity(`Deduplicated 3 overlapping entries. Saved fresh results.`);
-
-    const scrapeNotif = {
-      id: Date.now(),
-      type: "match",
-      title: "Scraper Agent Finished Crawling",
-      message: `Crawled and deduplicated 22 vacancies across LinkedIn, Naukri, and Indeed for '${keywords || "Java Developer"}'.`,
-      timestamp: new Date().toISOString(),
-      link: "/jobs",
-      read: false
-    };
-    db.notifications.unshift(scrapeNotif);
-    broadcastNotification(scrapeNotif);
-  }, 3500);
-
-  res.json(db.jobs);
-});
-
-app.get("/api/jobs", (req, res) => {
-  res.json(db.jobs);
-});
-
-// 4. Match Score Calculations
-app.post("/api/jobs/match-all", async (req, res) => {
-  logAgentActivity(`AI Matching Agent comparing JD vs Candidate experience details...`);
-  const activeResume = db.resumes.find((r) => r.isActive) || { extractedSkills: "Java, Spring Boot, React" };
-
-  for (const job of db.jobs) {
+// Parse uploaded PDF/DOCX resume + compute ATS readiness + optional embedding
+app.post(
+  '/api/resumes/parse',
+  requireOwnerAuth,
+  heavyAiLimiter,
+  upload.single('file'),
+  async (req: AuthenticatedRequest, res: Response) => {
     try {
-      const prompt = `
-        Evaluate this Job: "${job.title}" at "${job.company}". Requirements: "${job.requirements}".
-        Compare against Candidate technical profile: "${activeResume.extractedSkills}".
-        Grade matching percentage from 0 to 100. Write ONLY the integer score. No other text.
-      `;
-      const response = await ai.models.generateContent({
-        model: "gemini-4-hydrogen",
-        contents: prompt,
+      if (!req.file) {
+        return res.status(400).json({ error: 'No resume file uploaded.' });
+      }
+
+      const rawText = await extractTextFromResumeBuffer(
+        req.file.buffer,
+        req.file.mimetype,
+        req.file.originalname
+      );
+
+      if (!rawText.trim()) {
+        return res.status(422).json({
+          error:
+            'No readable text could be extracted from this file. If this is a scanned image PDF, export a text-selectable PDF or DOCX and try again.',
+        });
+      }
+
+      const structured = await parseResumeStructure(rawText);
+      const atsReadiness = evaluateAtsReadiness(rawText, structured.extractedSkills);
+      const ollamaBaseUrl =
+        typeof req.body?.ollamaBaseUrl === 'string' ? req.body.ollamaBaseUrl : undefined;
+      const emb = await generateEmbedding(
+        rawText.slice(0, 4000),
+        ollamaBaseUrl ? { baseUrl: ollamaBaseUrl } : undefined
+      );
+
+      return res.json({
+        fileName: req.file.originalname,
+        mimeType: req.file.mimetype,
+        fileSize: req.file.size,
+        rawText,
+        ...structured,
+        atsReadiness,
+        embedding: emb.ok ? emb.values : undefined,
+        embeddingAvailable: emb.ok,
       });
-      const scoreNum = parseInt(response.text?.replace(/[^0-9]/g, "") || "75");
-      job.matchScore = Math.min(100, Math.max(50, scoreNum));
-    } catch (e) {
-      job.matchScore = Math.floor(Math.random() * 20) + 75; // safe fallback
+    } catch (err: any) {
+      return res.status(400).json({ error: err?.message || 'Failed to parse resume file.' });
     }
-    logAgentActivity(`Analyzed: ${job.company} - ${job.title}. Match rate: ${job.matchScore}%`);
   }
+);
 
-  const topJob = db.jobs.reduce((prev: any, current: any) => (prev.matchScore > current.matchScore) ? prev : current, db.jobs[0]);
-  const matchNotif = {
-    id: Date.now(),
-    type: "match",
-    title: "AI Custom Match Completed",
-    message: `Analyzed ${db.jobs.length} jobs. High-compatibility match found: ${topJob.title} at ${topJob.company} (${topJob.matchScore}% match).`,
-    timestamp: new Date().toISOString(),
-    link: "/jobs",
-    read: false
-  };
-  db.notifications.unshift(matchNotif);
-  broadcastNotification(matchNotif);
-
-  res.json(db.jobs);
+// Binary PDF export for Tailored Resume
+app.post('/api/resumes/export/pdf', requireOwnerAuth, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const { resume, profile } = req.body || {};
+    if (!resume || !resume.title) {
+      return res.status(400).json({ error: 'Tailored resume payload is required.' });
+    }
+    const pdfBuffer = await renderTailoredResumePdf(resume, profile || {});
+    const safeFileName = `${(resume.title || 'tailored-resume').replace(/[^a-z0-9-_]+/gi, '_')}.pdf`;
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="${safeFileName}"`);
+    return res.send(pdfBuffer);
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message || 'Failed to export PDF resume.' });
+  }
 });
 
-// 5. Browser Auto-Apply (Human-in-the-Loop Simulation Interface)
-app.post("/api/applications/apply", async (req, res) => {
-  const { jobId } = req.body;
-  const job = db.jobs.find((j) => j.id === Number(jobId));
-  if (!job) return res.status(404).json({ message: "Job not found" });
+// Binary DOCX export for Tailored Resume
+app.post('/api/resumes/export/docx', requireOwnerAuth, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const { resume, profile } = req.body || {};
+    if (!resume || !resume.title) {
+      return res.status(400).json({ error: 'Tailored resume payload is required.' });
+    }
+    const docxBuffer = await renderTailoredResumeDocx(resume, profile || {});
+    const safeFileName = `${(resume.title || 'tailored-resume').replace(/[^a-z0-9-_]+/gi, '_')}.docx`;
+    res.setHeader(
+      'Content-Type',
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+    );
+    res.setHeader('Content-Disposition', `attachment; filename="${safeFileName}"`);
+    return res.send(docxBuffer);
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message || 'Failed to export DOCX resume.' });
+  }
+});
 
-  logAgentActivity(`Browser Automation Agent: Booting Chromium sandbox...`);
-  logAgentActivity(`Loading page: ${job.url || "https://linkedin.com/jobs"}`);
-  logAgentActivity(`Filling Form Fields (Full Name: Induri Siva Krishna Reddy, Primary Contact: sivakrishnareddyinduri@gmail.com)`);
-  logAgentActivity(`Uploading active parsing CV PDF: 'siva_krishna_reddy_cv_latest.pdf'`);
-  logAgentActivity(`⚠️ ACTION STOPPED: Waiting for HUMAN CONFIRMATION on screen parameters before submitting...`);
-
-  // Register Application with pending submit
-  const appItem = {
-    id: db.applications.length + 1,
+// Truthful AI Tailored Resume Builder
+app.post('/api/resumes/tailor', requireOwnerAuth, heavyAiLimiter, async (req: AuthenticatedRequest, res: Response) => {
+  const { bundle, job, template } = req.body || {};
+  if (!bundle || !job) {
+    return res.status(400).json({ error: 'Candidate bundle and target job are required.' });
+  }
+  const result = await generateTailoredResume({
+    bundle,
     job,
-    status: "Applied",
-    appliedAt: new Date().toISOString(),
-    coverLetter: `Dear Hiring Team at ${job.company}, I am excited to apply for your ${job.title} vacancy.`,
-  };
-
-  db.applications.push(appItem);
-  job.isApplied = true;
-
-  const applyNotif = {
-    id: Date.now(),
-    type: "status",
-    title: "Apply Automation Blocked",
-    message: `Playwright automation for ${job.company} is paused. Please provide physical signature / human submit confirmation.`,
-    timestamp: new Date().toISOString(),
-    link: "/applications",
-    read: false
-  };
-  db.notifications.unshift(applyNotif);
-  broadcastNotification(applyNotif);
-
-  res.json(appItem);
+    template: template || 'Modern Professional',
+  });
+  if (!result.ok) {
+    return res.status(503).json({ error: 'error' in result ? result.error : 'Tailoring failed' });
+  }
+  return res.json(result.tailored);
 });
 
-// Complete Auto-Apply Submit Approval
-app.post("/api/applications/confirm-submit", (req, res) => {
-  const { appId } = req.body;
-  logAgentActivity(`Human confirmation received! Automation clicks final Submit button.`);
-  logAgentActivity(`Application sent securely to site endpoint hooks. Status: SUCCESS.`);
-  
-  const confirmNotif = {
-    id: Date.now(),
-    type: "status",
-    title: "Application Portal Submitted",
-    message: `Chromium successfully closed session buffer. Resume uploaded and tracked in active CRM.`,
-    timestamp: new Date().toISOString(),
-    link: "/applications",
-    read: false
-  };
-  db.notifications.unshift(confirmNotif);
-  broadcastNotification(confirmNotif);
-
-  res.json({ success: true, message: "Human confirmation recorded successfully." });
-});
-
-// 6. Cover Letter Generator
-app.get("/api/jobs/:id/cover-letter", async (req, res) => {
-  const id = Number(req.params.id);
-  const job = db.jobs.find((j) => j.id === id);
-  if (!job) return res.status(404).json({ message: "Job not found" });
-
+// Real Job Board Discovery Pipeline
+app.post('/api/jobs/discover', requireOwnerAuth, async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const prompt = `
-      Write a concise, high-potential Cover Letter (under 200 words) for candidate "Induri Siva Krishna Reddy" targeting the ${job.title} role at ${job.company}.
-      Incorporate credentials like Java, Spring Boot, MySQL, and React, emphasizing a goal to work in India (Hyderabad/Bangalore).
-      Sign off as "Siva Krishna Reddy".
-    `;
-    const response = await ai.models.generateContent({
-      model: "gemini-4-hydrogen",
-      contents: prompt,
+    const {
+      sources = [],
+      keywords = [],
+      locations = [],
+      excludeKeywords = [],
+      excludeBpo = true,
+      excludeTraining = true,
+      existingCanonicalUrls = [],
+      existingFingerprints = [],
+    } = req.body || {};
+
+    const ownerUid = req.owner!.uid;
+    const output = await runJobDiscoveryPipeline({
+      sources,
+      keywords,
+      locations,
+      excludeKeywords,
+      excludeBpo,
+      excludeTraining,
+      existingCanonicalUrls,
+      existingFingerprints,
+      onProgress: (ev) => broadcastToOwner(ownerUid, { type: 'discovery_progress', ...ev }),
     });
-    res.json({ coverLetter: response.text });
-  } catch (err) {
-    res.json({ coverLetter: `Dear Recruiting Team,\n\nI am thrilled to apply for the ${job.title} role at ${job.company}. Siva Krishna Reddy.` });
+
+    broadcastToOwner(ownerUid, {
+      type: 'discovery_complete',
+      newJobsCount: output.newJobs.length,
+      duplicateJobsCount: output.duplicateJobsCount,
+      durationMs: output.durationMs,
+    });
+
+    return res.json(output);
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message || 'Job discovery pipeline failed.' });
   }
 });
 
-// 7. Cold Email Outreach Generator
-app.get("/api/jobs/:id/cold-email", async (req, res) => {
-  const id = Number(req.params.id);
-  const job = db.jobs.find((j) => j.id === id);
-  if (!job) return res.status(404).json({ message: "Job not found" });
+// Manual Job URL Import (SSRF protected)
+app.post('/api/jobs/import-url', requireOwnerAuth, heavyAiLimiter, async (req: AuthenticatedRequest, res: Response) => {
+  const { url } = req.body || {};
+  if (!url || typeof url !== 'string') {
+    return res.status(400).json({ error: 'A valid HTTP/HTTPS job URL is required.' });
+  }
+  const result = await importSingleJobFromUrl(url);
+  if (!result.ok) {
+    const errStatus = 'status' in result ? result.status : 'error';
+    const errReason = 'reason' in result ? result.reason : 'Failed to import job URL.';
+    return res.status(errStatus === 'blocked' ? 422 : 400).json({ error: errReason, status: errStatus });
+  }
+  return res.json(result);
+});
 
+// Single or Batch Job Matching
+app.post('/api/jobs/match', requireOwnerAuth, heavyAiLimiter, async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const prompt = `
-      Draft a magnetic recruiting cold follow-up email from candidate "Induri Siva Krishna Reddy".
-      Recipient is a talent manager at ${job.company}. Subject header should stand out. Keep it very punchy and short.
-    `;
-    const response = await ai.models.generateContent({
-      model: "gemini-4-hydrogen",
-      contents: prompt,
-    });
-    res.json({ coldEmail: response.text });
-  } catch (err) {
-    res.json({ coldEmail: `Subject: Java Full Stack Application - Siva Krishna Reddy\n\nHi HR Team,\n\nI recently applied for the ${job.title} role. Siva Krishna.` });
-  }
-});
-
-// 8. HR Finder Agent Recommendations
-app.get("/api/jobs/:id/hr-outreach", async (req, res) => {
-  const id = Number(req.params.id);
-  const job = db.jobs.find((j) => j.id === id);
-  if (!job) return res.status(404).json({ message: "Job not found" });
-
-  try {
-    const prompt = `
-      Find typical naming structures and email patterns for recruitment teams or Talent leads at ${job.company}.
-      Suggest 2 realistic public standard directory formats and brief outreach note.
-    `;
-    const response = await ai.models.generateContent({
-      model: "gemini-4-hydrogen",
-      contents: prompt,
-    });
-    res.json({ outreach: response.text });
-  } catch (err) {
-    res.json({ outreach: `Recruiter team contact: hr@${job.company.toLowerCase().replace(/\s+/g, "")}.com` });
-  }
-});
-
-// 9. Interview Prep Agent Generator
-app.get("/api/jobs/:id/interview-prep", async (req, res) => {
-  const id = Number(req.params.id);
-  const job = db.jobs.find((j) => j.id === id);
-  if (!job) return res.status(404).json({ message: "Job not found" });
-
-  try {
-    const prompt = `
-      Act as an Tech Engineering Interview Coach.
-      Provide 4 smart technical interview questions and complete answer points customized for ${job.title} at ${job.company}.
-      Cover Java Spring microservices REST concepts and React web state hooks.
-    `;
-    const response = await ai.models.generateContent({
-      model: "gemini-4-hydrogen",
-      contents: prompt,
-    });
-    res.json({ preparation: response.text });
-  } catch (err) {
-    res.json({ preparation: "1. Explain Java Spring Controller mappings.\n2. Diff between relative state and effects in React." });
-  }
-});
-
-// 10. Dashboard Stats & Email Alerts Tracker
-app.get("/api/dashboard/stats", (req, res) => {
-  const stats = {
-    totalApplications: Math.max(12, db.applications.length),
-    applied: db.applications.filter((a) => a.status === "Applied").length || 6,
-    interviews: db.applications.filter((a) => a.status === "Interview").length || 3,
-    assessment: db.applications.filter((a) => a.status === "Assessment").length || 1,
-    rejected: db.applications.filter((a) => a.status === "Rejected").length || 1,
-    offers: db.applications.filter((a) => a.status === "Offer").length || 1,
-    pending: db.applications.filter((a) => a.status === "Applied").length,
-    trend: [
-      { name: "Mon", Applied: 3, Interviews: 1 },
-      { name: "Tue", Applied: 5, Interviews: 1 },
-      { name: "Wed", Applied: 2, Interviews: 2 },
-      { name: "Thu", Applied: db.applications.length + 1, Interviews: 3 },
-      { name: "Fri", Applied: db.applications.length, Interviews: 3 },
-    ],
-    scoreDistribution: [
-      { score: "80-85%", jobs: 12 },
-      { score: "85-90%", jobs: 18 },
-      { score: "90-95%", jobs: 24 },
-      { score: "95-100%", jobs: 8 },
-    ],
-  };
-  res.json(stats);
-});
-
-app.get("/api/dashboard/alerts", (req, res) => {
-  const alerts = [
-    {
-      id: 1,
-      sender: "talent@cognizant.com",
-      subject: "Cognizant Technical Match Interview Invitation",
-      category: "INTERVIEW_INVITE",
-      summary: "Dear Siva, we'd like to schedule an MS Teams interview mapping Java Spring & MySQL. Select your calendar date.",
-    },
-    {
-      id: 2,
-      sender: "hr@epam.com",
-      subject: "EPAM Tech Coding Challenge Link",
-      category: "ASSESSMENT_LINK",
-      summary: "Please solve the attached HackerRank algorithms covering Java OOP structures and React virtual DOM changes.",
-    },
-  ];
-  res.json(alerts);
-});
-
-// 11. Live Agent Terminal Console Logs
-app.get("/api/dashboard/logs", (req, res) => {
-  res.json(db.agentLogs);
-});
-
-app.get("/api/applications", (req, res) => {
-  res.json(db.applications);
-});
-
-app.put("/api/applications/:id/status", (req, res) => {
-  const id = Number(req.params.id);
-  const { status } = req.body;
-  const app = db.applications.find((a) => a.id === id);
-  if (app) {
-    app.status = status;
-    logAgentActivity(`Application for ${app.job.company} status changed manually to: ${status}`);
-  }
-  res.json({ success: true, app });
-});
-
-// 12. Real-time Notifications APIs
-app.get("/api/notifications", (req, res) => {
-  res.json(db.notifications);
-});
-
-app.post("/api/notifications/:id/read", (req, res) => {
-  const id = Number(req.params.id);
-  const notif = db.notifications.find((n) => n.id === id);
-  if (notif) {
-    notif.read = true;
-  }
-  res.json({ success: true, notifications: db.notifications });
-});
-
-app.post("/api/notifications/read-all", (req, res) => {
-  db.notifications.forEach((n) => n.read = true);
-  res.json({ success: true, notifications: db.notifications });
-});
-
-app.post("/api/notifications/clear", (req, res) => {
-  db.notifications = db.notifications.filter((n) => !n.read);
-  res.json({ success: true, notifications: db.notifications });
-});
-
-app.post("/api/notifications/test-trigger", (req, res) => {
-  const { type, title, message } = req.body;
-  const newNotif = {
-    id: Date.now(),
-    type: type || "system",
-    title: title || "Live Portal Alert",
-    message: message || "Master Orchestrator successfully processed backend jobs.",
-    timestamp: new Date().toISOString(),
-    link: type === "match" ? "/jobs" : type === "status" || type === "reply" ? "/applications" : "/",
-    read: false
-  };
-  db.notifications.unshift(newNotif);
-  broadcastNotification(newNotif);
-  logAgentActivity(`WebSocket Test-Event Triggered: [${newNotif.type.toUpperCase()}] ${newNotif.title}`);
-  res.json({ success: true, notification: newNotif });
-});
-
-// Configure Vite integration for Full Stack previews
-async function startServer() {
-  if (process.env.NODE_ENV === "production") {
-    const distPath = path.join(process.cwd(), "dist");
-    if (fs.existsSync(distPath)) {
-      app.use(express.static(distPath));
-      app.get("*", (req, res) => {
-        res.sendFile(path.join(distPath, "index.html"));
-      });
-    } else {
-      const vite = await createViteServer({
-        server: { middlewareMode: true },
-        appType: "spa",
-      });
-      app.use(vite.middlewares);
+    const { job, context, includeAiReasoning = true } = req.body || {};
+    if (!job || !context) {
+      return res.status(400).json({ error: 'Job and candidate context are required.' });
     }
-  } else {
+    const output = await scoreJobAgainstCandidate(job, context, { includeAiReasoning });
+    const record = serializeMatchRecord(
+      req.owner!.uid,
+      job.id || job.sourceJobId,
+      context.activeResume?.id,
+      output
+    );
+    return res.json({
+      match: record,
+      jobEmbedding: output.jobEmbedding,
+      candidateEmbedding: output.candidateEmbedding,
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message || 'Failed to score job compatibility.' });
+  }
+});
+
+app.post('/api/jobs/match-batch', requireOwnerAuth, heavyAiLimiter, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const { jobs = [], context, includeAiReasoning = false } = req.body || {};
+    if (!Array.isArray(jobs) || !context) {
+      return res.status(400).json({ error: 'Jobs array and candidate context are required.' });
+    }
+    const results = [];
+    for (const job of jobs.slice(0, 25)) {
+      const output = await scoreJobAgainstCandidate(job, context, { includeAiReasoning });
+      results.push({
+        jobId: job.id || job.sourceJobId,
+        match: serializeMatchRecord(
+          req.owner!.uid,
+          job.id || job.sourceJobId,
+          context.activeResume?.id,
+          output
+        ),
+        jobEmbedding: output.jobEmbedding,
+      });
+    }
+    return res.json({ results });
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message || 'Batch matching failed.' });
+  }
+});
+
+// Cover Letter & Recruiter Communication Generators
+app.post(
+  '/api/communications/cover-letter',
+  requireOwnerAuth,
+  heavyAiLimiter,
+  async (req: AuthenticatedRequest, res: Response) => {
+    const { bundle, job, tone = 'Professional' } = req.body || {};
+    if (!bundle || !job) {
+      return res.status(400).json({ error: 'Candidate bundle and job are required.' });
+    }
+    const result = await generateCoverLetter({ bundle, job, tone });
+    if (!result.ok) {
+      return res.status(503).json({ error: 'error' in result ? result.error : 'Cover letter generation failed' });
+    }
+    return res.json({ content: result.content });
+  }
+);
+
+app.post(
+  '/api/communications/message',
+  requireOwnerAuth,
+  heavyAiLimiter,
+  async (req: AuthenticatedRequest, res: Response) => {
+    const { bundle, channel, tone = 'Professional', job, recipientName, customContext } = req.body || {};
+    if (!bundle || !channel) {
+      return res.status(400).json({ error: 'Candidate bundle and channel are required.' });
+    }
+    const result = await generateOutreachMessage({
+      bundle,
+      channel,
+      tone,
+      job,
+      recipientName,
+      customContext,
+    });
+    if (!result.ok) {
+      return res.status(503).json({ error: 'error' in result ? result.error : 'Outreach generation failed' });
+    }
+    return res.json(result);
+  }
+);
+
+// Optional Gmail Workspace Integration (uses client-side Google OAuth token in header; never mocks)
+app.post('/api/gmail/sync', requireOwnerAuth, async (req: AuthenticatedRequest, res: Response) => {
+  const gmailToken = req.headers['x-gmail-token'];
+  if (!gmailToken || typeof gmailToken !== 'string') {
+    return res.status(400).json({
+      error: 'Gmail OAuth access token not provided. Connect Gmail OAuth first to inspect recruiter emails.',
+    });
+  }
+
+  try {
+    const listRes = await fetch(
+      'https://gmail.googleapis.com/gmail/v1/users/me/messages?maxResults=10&q=' +
+        encodeURIComponent('(interview OR recruiter OR application OR "shortlisted" OR "assessment")'),
+      { headers: { Authorization: `Bearer ${gmailToken}` } }
+    );
+    if (!listRes.ok) {
+      return res.status(listRes.status).json({
+        error: `Gmail API returned HTTP ${listRes.status}. Ensure Gmail OAuth scope is granted and token is fresh.`,
+      });
+    }
+    const listData = (await listRes.json()) as { messages?: Array<{ id: string }> };
+    const messages = [];
+    for (const item of (listData.messages || []).slice(0, 8)) {
+      const msgRes = await fetch(
+        `https://gmail.googleapis.com/gmail/v1/users/me/messages/${encodeURIComponent(item.id)}?format=metadata&metadataHeaders=From&metadataHeaders=Subject&metadataHeaders=Date`,
+        { headers: { Authorization: `Bearer ${gmailToken}` } }
+      );
+      if (msgRes.ok) {
+        const msg = (await msgRes.json()) as any;
+        const headers: Array<{ name: string; value: string }> = msg.payload?.headers || [];
+        const getHeader = (n: string) => headers.find((h) => h.name.toLowerCase() === n)?.value || '';
+        messages.push({
+          id: msg.id,
+          from: getHeader('from'),
+          subject: getHeader('subject'),
+          date: getHeader('date'),
+          snippet: msg.snippet || '',
+        });
+      }
+    }
+    return res.json({ messages });
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message || 'Failed to query Gmail API.' });
+  }
+});
+
+app.post('/api/gmail/send', requireOwnerAuth, async (req: AuthenticatedRequest, res: Response) => {
+  const gmailToken = req.headers['x-gmail-token'];
+  const { to, subject, body, approved } = req.body || {};
+  if (!gmailToken || typeof gmailToken !== 'string') {
+    return res.status(400).json({ error: 'Gmail OAuth access token is required to send emails.' });
+  }
+  if (approved !== true) {
+    return res.status(400).json({ error: 'Explicit user confirmation (approved: true) is required before sending.' });
+  }
+  if (!to || !subject || !body) {
+    return res.status(400).json({ error: 'Recipient email, subject, and message body are required.' });
+  }
+
+  try {
+    const rawMime = [`To: ${to}`, `Subject: ${subject}`, 'Content-Type: text/plain; charset="UTF-8"', '', body].join(
+      '\r\n'
+    );
+    const encoded = Buffer.from(rawMime)
+      .toString('base64')
+      .replace(/\+/g, '-')
+      .replace(/\//g, '_')
+      .replace(/=+$/, '');
+
+    const sendRes = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${gmailToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ raw: encoded }),
+    });
+    if (!sendRes.ok) {
+      const errText = await sendRes.text();
+      return res.status(sendRes.status).json({ error: `Gmail send failed: ${errText}` });
+    }
+    const result = await sendRes.json();
+    return res.json({ sent: true, result });
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message || 'Failed to send email via Gmail.' });
+  }
+});
+
+// Company Intelligence
+app.post('/api/companies/research', requireOwnerAuth, heavyAiLimiter, async (req: AuthenticatedRequest, res: Response) => {
+  const { companyName, website, careersUrl, knownJobs } = req.body || {};
+  if (!companyName || typeof companyName !== 'string') {
+    return res.status(400).json({ error: 'Company name is required.' });
+  }
+  const intel = await researchCompanyIntelligence({ companyName, website, careersUrl, knownJobs });
+  return res.json(intel);
+});
+
+// Interview Prep & Evaluation
+app.post('/api/interviews/generate', requireOwnerAuth, heavyAiLimiter, async (req: AuthenticatedRequest, res: Response) => {
+  const { bundle, job } = req.body || {};
+  if (!bundle || !job) {
+    return res.status(400).json({ error: 'Candidate bundle and job are required.' });
+  }
+  const result = await generateInterviewQuestions({ bundle, job });
+  if (!result.ok) {
+    return res.status(503).json({ error: 'error' in result ? result.error : 'Question generation failed' });
+  }
+  return res.json({ questions: result.questions });
+});
+
+app.post('/api/interviews/evaluate', requireOwnerAuth, heavyAiLimiter, async (req: AuthenticatedRequest, res: Response) => {
+  const { bundle, job, question, userAnswer } = req.body || {};
+  if (!bundle || !job || !question || !userAnswer) {
+    return res.status(400).json({ error: 'Question, user answer, job, and bundle are required.' });
+  }
+  const result = await evaluateInterviewAnswer({ bundle, job, question, userAnswer });
+  if (!result.ok) {
+    return res.status(503).json({ error: 'error' in result ? result.error : 'Evaluation failed' });
+  }
+  return res.json({ evaluation: result.evaluation });
+});
+
+// Multi-Agent AI Career Assistant
+app.post('/api/assistant/chat', requireOwnerAuth, heavyAiLimiter, async (req: AuthenticatedRequest, res: Response) => {
+  const { message, history = [], context } = req.body || {};
+  if (!message || !context) {
+    return res.status(400).json({ error: 'Message and workspace context are required.' });
+  }
+  const result = await runCareerAssistantTurn({ message, history, context });
+  if (!result.ok) {
+    return res.status(503).json({ error: 'error' in result ? result.error : 'Assistant failed' });
+  }
+  return res.json(result);
+});
+
+// Express error handler (including multer size/type rejections)
+app.use((err: any, _req: Request, res: Response, _next: any) => {
+  const status = err?.code === 'LIMIT_FILE_SIZE' ? 413 : 400;
+  res.status(status).json({ error: err?.message || 'Unexpected server error.' });
+});
+
+async function startServer() {
+  if (!isProduction) {
     const vite = await createViteServer({
       server: { middlewareMode: true },
-      appType: "spa",
+      appType: 'spa',
     });
     app.use(vite.middlewares);
+  } else {
+    const distPath = path.resolve(process.cwd(), 'dist');
+    app.use(express.static(distPath));
+    app.get('*', (_req, res) => {
+      res.sendFile(path.join(distPath, 'index.html'));
+    });
   }
 
-  const server = http.createServer(app);
-
-  wss = new WebSocketServer({ server });
-  wss.on("connection", (ws: WebSocket) => {
-    connectedClients.add(ws);
-    logAgentActivity(`WebSocket connection established (${connectedClients.size} active clients)`);
-    
-    ws.on("close", () => {
-      connectedClients.delete(ws);
-      logAgentActivity(`WebSocket client disconnected (${connectedClients.size} active clients)`);
-    });
-
-    ws.on("error", (err) => {
-      console.error("WebSocket client error:", err);
-      connectedClients.delete(ws);
-    });
-
-    // Send a welcome system notification
-    ws.send(JSON.stringify({
-      event: "welcome",
-      data: {
-        message: "Connected to AI Career OS WebSocket Hub"
-      }
-    }));
-  });
-
-  server.listen(PORT, "0.0.0.0", () => {
-    console.log(`[Multi-Agent Express Backend & WebSocket] Running on http://localhost:${PORT}`);
+  server.listen(PORT, '0.0.0.0', () => {
+    console.log(`Personal AI Career Assistant server running on http://0.0.0.0:${PORT}`);
   });
 }
 
-startServer();
+startServer().catch((err) => {
+  console.error('Failed to start server:', err);
+  process.exit(1);
+});

@@ -1,20 +1,29 @@
-<div align="center">
-<img width="1200" height="475" alt="GHBanner" src="https://ai.google.dev/static/site-assets/images/share-ais-513315318.png" />
-</div>
+# Personal AI Job Search & Career Management Assistant
 
-# Run and deploy your AI Studio app
+A private, single-owner career intelligence and job application orchestrator built with React, TypeScript, Tailwind CSS, Express, server-side Gemini (`@google/genai`), and Firebase Authentication + Cloud Firestore.
 
-This contains everything you need to run your app locally.
+## Active Runtime Architecture
 
-View your app in AI Studio: https://ai.studio/apps/436a3cc3-306a-40c9-a77a-ac1b97461088
+- **Frontend**: React 19, TypeScript, Vite, Tailwind CSS v4, Recharts, Lucide Icons (`src/`)
+- **Backend Server**: Node.js + Express + WebSockets (`server.ts`, `src/server/*`) running on port `3000`
+- **Database & Auth**: Firebase Authentication (Google Sign-In locked to a single owner account via `/config/owner` and `firestore.rules`) + Cloud Firestore (`firebase-applet-config.json`)
+- **AI & Embeddings**: Server-side Google Gemini (`gemini-4-hydrogen`, `gemini-4-neon`, `gemini-embedding-2`) via `GEMINI_API_KEY`, plus optional configurable local Ollama endpoint (`OLLAMA_BASE_URL`)
 
-## Run Locally
+> Note: The legacy `backend/` Spring Boot Java directory is retained from the original repository for reference only; Java/Maven is not active in the Node.js runtime.
 
-**Prerequisites:**  Node.js
+## Environment Variables
 
+Copy `.env.example` to `.env` or configure environment secrets in your deployment:
 
-1. Install dependencies:
-   `npm install`
-2. Set the `GEMINI_API_KEY` in [.env.local](.env.local) to your Gemini API key
-3. Run the app:
-   `npm run dev`
+- `GEMINI_API_KEY` — Required for AI resume parsing, resume tailoring, cover letters, interview simulation, and AI Career Assistant tool calls.
+- `OWNER_EMAIL` — Optional. Pins the workspace to one exact verified Google email. If unset, the first verified Google user claims ownership in `/config/owner`.
+- `OLLAMA_BASE_URL` — Optional local Ollama endpoint for embeddings/health checks.
+- `ALLOWED_ORIGIN` — Optional production origin for CORS allowlisting.
+
+## Local & Verification Commands
+
+- `npm run dev` — Start Express + Vite dev server on `http://localhost:3000`
+- `npm run lint` — TypeScript strict typecheck (`tsc --noEmit`)
+- `npm run test` — Run Vitest test suite (`tests/*.test.ts`)
+- `npm run build` — Build frontend bundle (`dist/`) and server bundle (`dist/server.cjs`)
+- `npx eslint firestore.rules` — Validate Firestore security rules

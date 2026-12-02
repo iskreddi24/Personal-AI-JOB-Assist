@@ -1,0 +1,1416 @@
+# MASTER DEVELOPMENT PROMPT — PERSONAL AI JOB ASSISTANT
+
+## Project: Personal AI Job Assist — Complete Production-Ready Transformation
+
+Act as a principal software architect, senior full-stack engineer, AI engineer, data engineer, security engineer, and product designer.
+
+I have provided an existing project named **Personal-AI-JOB-Assist**.
+
+Your responsibility is to transform this existing project into a fully functional, production-quality, private, single-user AI Job Search and Career Management Assistant.
+
+This is not a demo, prototype, UI-only redesign, or college project.
+
+I want a real application that I personally use every day to discover jobs, analyse opportunities, prepare resumes, apply for jobs, track applications, communicate with recruiters, and prepare for interviews.
+
+**The most important requirement: NO MOCK DATA. NO SIMULATED JOB SCRAPING. NO FAKE API RESPONSES. NO PLACEHOLDER BUSINESS LOGIC.**
+
+Every implemented feature must connect to a real backend service, persistent database, or genuine external integration.
+
+---
+
+# PHASE 1 — UNDERSTAND THE EXISTING PROJECT BEFORE DEVELOPMENT
+
+Do not immediately start modifying files.
+
+First, thoroughly inspect the entire uploaded repository.
+
+Inspect:
+
+- Existing frontend architecture.
+- React components and pages.
+- Routing and authentication.
+- API services and integrations.
+- Existing backend architecture.
+- Spring Boot controllers and services.
+- Database entities and repositories.
+- Authentication and authorization.
+- Job scraping implementation.
+- AI and Ollama integrations.
+- Resume parsing and generation.
+- Application tracking.
+- Email integration.
+- Browser automation.
+- Scheduling mechanisms.
+- Environment variables.
+- Existing deployment configuration.
+- Build scripts and dependencies.
+
+Identify:
+
+1. Features that genuinely work.
+2. Features that are partially implemented.
+3. Features that are completely missing.
+4. Features that contain simulated or hardcoded information.
+5. Broken frontend/backend integrations.
+6. Database design problems.
+7. Security vulnerabilities.
+8. Duplicate implementations.
+9. Unnecessary dependencies.
+10. Existing code that should be preserved.
+
+### Critical existing-code correction
+
+The current JobSearchService contains simulated job-generation methods, including:
+
+- scrapePublicLinkedInSimulated()
+- scrapePublicNaukriSimulated()
+- generateDeveloperSourcedJobs()
+
+These must not be used in production.
+
+The existing MatchingService also contains default scores when embedding or AI services fail.
+
+Remove these artificial fallback scores.
+
+A failed integration must produce an honest error or unavailable status, never fabricated information.
+
+Do not create a replacement mock-data implementation.
+
+### First deliverable
+
+Before changing the code, produce:
+
+- Existing architecture analysis.
+- Current feature inventory.
+- Critical issues report.
+- Proposed target architecture.
+- Database migration plan.
+- API integration plan.
+- Security plan.
+- Implementation phases.
+- Testing strategy.
+
+Then begin implementation.
+
+Do not stop after producing the analysis. Continue implementing the actual application.
+
+---
+
+# PHASE 2 — APPLICATION IDENTITY AND SINGLE-USER ARCHITECTURE
+
+Build this application exclusively for one authorized user.
+
+This is my private personal assistant, not a public SaaS product.
+
+### Requirements
+
+- One owner account.
+- No public registration.
+- No multi-tenant architecture.
+- No public user dashboard.
+- No unauthorized account creation.
+- Secure login.
+- Secure logout.
+- JWT authentication with refresh-token rotation.
+- Protected API endpoints.
+- Owner-only access to all personal information.
+- Secure password hashing using BCrypt or Argon2.
+- Configurable session expiration.
+- Login attempt rate limiting.
+- Secure CORS.
+- Input validation.
+- CSRF protection where applicable.
+- Secure file uploads.
+- Environment-based secrets.
+- Audit logging for important operations.
+
+Create an owner-bootstrap mechanism using environment variables or a secure one-time initialization process.
+
+Do not hardcode my password, API keys, database credentials, or JWT secret.
+
+All personal data must remain private.
+
+---
+
+# PHASE 3 — MY PROFESSIONAL PROFILE AND CAREER KNOWLEDGE BASE
+
+Create a centralized Candidate Profile Management module.
+
+The application must maintain one authoritative professional profile.
+
+This profile will be used for:
+
+- Job matching.
+- Resume generation.
+- Cover letters.
+- Recruiter messages.
+- Interview preparation.
+- Application forms.
+- Career recommendations.
+
+### My known professional context
+
+Use the following information as initial profile guidance, but verify it against my uploaded resume and let me edit every field.
+
+Name: Induri Siva Krishna Reddy.
+
+Current professional positioning: Full Stack Developer / Software Developer.
+
+Current experience: Approximately one year of hands-on professional development experience.
+
+Current organization: Sri Balaji Ads.
+
+Professional skills include:
+
+**Frontend**
+- JavaScript.
+- TypeScript.
+- React.js.
+- HTML5.
+- CSS3.
+- Tailwind CSS.
+- Material UI.
+- Vite.
+
+**Backend**
+- Java.
+- Spring Boot.
+- Spring Security.
+- Node.js.
+- Express.js.
+- REST APIs.
+- JWT authentication.
+
+**Databases**
+- MySQL.
+- TiDB.
+- MongoDB.
+- Supabase.
+- PostgreSQL fundamentals.
+
+**Tools and technologies**
+- Git.
+- GitHub.
+- Postman.
+- Swagger.
+- Cloudinary.
+- Render.
+- Vercel.
+- REST API integration.
+
+**Additional experience**
+- Full-stack application development.
+- Admin portal development.
+- Authentication and authorization.
+- Database migrations.
+- API debugging.
+- Deployment and maintenance.
+- Application security.
+- AI integration.
+
+Do not assume that every listed technology represents advanced expertise.
+
+Let me configure proficiency levels, actual projects, employment dates, achievements, responsibilities, education, certifications and verified experience.
+
+### Profile management features
+
+- Upload multiple resume versions.
+- Import LinkedIn profile information if provided.
+- Parse PDF and DOCX resumes.
+- Extract skills.
+- Extract employment history.
+- Extract project information.
+- Extract education.
+- Extract certifications.
+- Store achievements.
+- Maintain a verified skills inventory.
+- Maintain preferred job titles.
+- Maintain preferred locations.
+- Maintain salary expectations.
+- Maintain employment preferences.
+- Maintain notice period and availability.
+
+Provide a profile completeness indicator based on actual saved information.
+
+Never invent missing information.
+
+---
+
+# PHASE 4 — REAL JOB DISCOVERY AND WEB SCRAPING ENGINE
+
+This is one of the most important modules.
+
+I want an intelligent job discovery engine that continuously searches for relevant job opportunities based on my requirements.
+
+### Target roles
+
+Initially configure:
+
+- Full Stack Developer.
+- Software Developer.
+- Java Developer.
+- Java Full Stack Developer.
+- Spring Boot Developer.
+- Backend Developer.
+- React Developer.
+- Junior Software Engineer.
+- Associate Software Engineer.
+- Application Developer.
+
+Allow me to add, edit and remove search keywords.
+
+### Initial preferences
+
+- Location: Hyderabad, Telangana.
+- Employment: Full-time.
+- Experience: 0–2 years and relevant one-year experience opportunities.
+- Salary: Configurable, initially target approximately ₹5.5–6 LPA and above.
+- Immediate joiner preference: Enabled.
+- Remote, hybrid and on-site: Configurable.
+- Exclude training-only and unpaid internship opportunities by default.
+- Exclude irrelevant BPO and voice-process jobs by default.
+
+Allow additional locations and remote opportunities.
+
+### Job sources
+
+Build a modular source integration architecture.
+
+Prioritize legitimate and maintainable sources:
+
+1. Official company career pages.
+2. Public job listing pages.
+3. Naukri, where access and permitted integration allow.
+4. LinkedIn public job listings, where permitted.
+5. Indeed, where permitted.
+6. Wellfound.
+7. Foundit.
+8. Cutshort.
+9. Instahyre.
+10. Other legitimate job boards.
+11. Official employer ATS platforms such as Greenhouse and Lever.
+12. Public job feeds and APIs.
+
+Do not assume all platforms expose public APIs.
+
+For each source, determine whether it supports:
+
+- Official API.
+- Public RSS/feed.
+- Permitted HTML extraction.
+- Browser-based extraction.
+- Manual job URL import.
+
+Respect website terms, robots.txt, rate limits, authentication requirements and applicable laws.
+
+Do not bypass CAPTCHAs, authentication, paywalls or anti-bot protections.
+
+If a source blocks access, mark it as blocked or unavailable and show the reason.
+
+Never pretend that a blocked source was successfully scraped.
+
+### Job scraping architecture
+
+Create separate adapters:
+
+- JobSourceAdapter interface.
+- LinkedInAdapter, only where permitted.
+- NaukriAdapter, only where permitted.
+- IndeedAdapter, only where permitted.
+- GreenhouseAdapter.
+- LeverAdapter.
+- CompanyCareerPageAdapter.
+- PublicFeedAdapter.
+- ManualJobImportAdapter.
+
+Each adapter must have:
+
+- Source name.
+- Search configuration.
+- Fetch implementation.
+- Parsing implementation.
+- Error handling.
+- Retry strategy.
+- Rate limiting.
+- Pagination.
+- Source URL.
+- Last successful synchronization.
+- Integration health status.
+
+### Job information to extract
+
+For every real job, collect:
+
+- Job title.
+- Company name.
+- Original job description.
+- Responsibilities.
+- Required skills.
+- Preferred skills.
+- Experience requirements.
+- Education requirements.
+- Location.
+- Work arrangement.
+- Employment type.
+- Salary range, if actually published.
+- Currency.
+- Date posted, if available.
+- Application deadline, if available.
+- Original job URL.
+- Application URL.
+- Source platform.
+- Recruiter information, only when publicly provided.
+- Job identifier.
+- Scraped timestamp.
+- Last verified timestamp.
+- Current availability status.
+
+Do not invent salary ranges, experience levels, job descriptions, company names or posting dates.
+
+Unknown values must remain unknown.
+
+### Deduplication
+
+Use:
+
+- Source job ID.
+- Canonical URL.
+- Company and job title.
+- Description fingerprint.
+
+Avoid duplicate jobs from multiple sources.
+
+Maintain the original source references.
+
+### Job discovery scheduler
+
+Allow configurable searches:
+
+- Every 30 minutes.
+- Every hour.
+- Every 3 hours.
+- Daily.
+- Manual search.
+
+Implement background jobs with persistent execution records.
+
+Provide:
+
+- Search history.
+- Successful sources.
+- Failed sources.
+- New jobs discovered.
+- Duplicate jobs skipped.
+- Jobs updated.
+- Execution duration.
+- Integration errors.
+
+The scheduler must not depend on a hardcoded database user ID.
+
+---
+
+# PHASE 5 — INTELLIGENT JOB MATCHING ENGINE
+
+Build an actual job recommendation and ranking engine.
+
+Each collected job must be compared against my verified candidate profile and active resume.
+
+### Matching dimensions
+
+Calculate a transparent score based on:
+
+1. Technical skill compatibility.
+2. Required framework compatibility.
+3. Professional experience compatibility.
+4. Job title relevance.
+5. Project relevance.
+6. Location compatibility.
+7. Salary compatibility.
+8. Employment type compatibility.
+9. Education requirements.
+10. Seniority compatibility.
+
+Use a configurable weighted scoring model.
+
+Combine deterministic scoring with LLM-based semantic evaluation only when the AI integration is available.
+
+Do not fabricate a score when the AI or embedding service fails.
+
+Display:
+
+- Overall match score.
+- Skill match percentage.
+- Matching skills.
+- Missing mandatory skills.
+- Missing preferred skills.
+- Experience gap.
+- Location compatibility.
+- Salary compatibility.
+- Positive matching factors.
+- Potential rejection factors.
+- Recommendation.
+
+### Match categories
+
+- Excellent Match.
+- Strong Match.
+- Moderate Match.
+- Low Match.
+- Not Eligible.
+- Needs Manual Review.
+
+Provide an explanation for every recommendation.
+
+Allow filtering by match score.
+
+---
+
+# PHASE 6 — ADVANCED AI RESUME BUILDER
+
+This is another core feature.
+
+I want the application to generate a separate tailored resume for every selected job description.
+
+### Workflow
+
+1. Select a collected job.
+2. Retrieve the complete original job description.
+3. Retrieve my verified professional profile.
+4. Retrieve my existing resume information.
+5. Analyse the employer's requirements.
+6. Identify relevant experience and projects.
+7. Identify matching technical skills.
+8. Identify missing keywords.
+9. Generate a tailored resume.
+10. Run an ATS-oriented analysis.
+11. Display the differences from the original resume.
+12. Allow editing.
+13. Export the final resume.
+
+### Resume generation rules
+
+The resume must be truthful.
+
+Never:
+
+- Invent employment history.
+- Invent companies.
+- Invent project experience.
+- Invent responsibilities.
+- Invent certifications.
+- Invent achievements.
+- Invent education.
+- Claim proficiency in skills I do not possess.
+- Add technologies merely because they appear in a job description.
+
+The AI may improve the presentation of my genuine experience.
+
+It may reorganize existing projects, emphasize relevant achievements and improve descriptions without changing facts.
+
+### Resume sections
+
+- Professional summary.
+- Technical skills.
+- Professional experience.
+- Projects.
+- Education.
+- Certifications.
+- Achievements.
+
+Generate professional ATS-friendly resumes.
+
+### Resume templates
+
+Provide:
+
+1. Modern professional.
+2. Minimal ATS.
+3. Java Full Stack.
+4. Backend Developer.
+5. Frontend Developer.
+6. General Software Developer.
+
+### Resume output
+
+- PDF.
+- DOCX.
+- Editable structured resume.
+- Version history.
+- Resume linked to its target job.
+- Resume linked to its source profile.
+
+### Resume comparison
+
+Display:
+
+- Original resume.
+- Tailored resume.
+- Added keywords.
+- Reorganized sections.
+- Changes in descriptions.
+- Missing qualifications.
+- Potential ATS parsing problems.
+
+### ATS analysis
+
+Do not claim to reproduce proprietary ATS scoring algorithms.
+
+Provide a transparent ATS-readiness assessment based on:
+
+- Keyword coverage.
+- Section structure.
+- Formatting.
+- Contact information.
+- Skills alignment.
+- Experience relevance.
+- Readability.
+- Parsing compatibility.
+
+Every resume must be editable before export.
+
+---
+
+# PHASE 7 — AI COVER LETTER AND RECRUITER COMMUNICATION
+
+For each suitable job, generate:
+
+### Cover letters
+
+- Job-specific cover letter.
+- Company-specific introduction.
+- Relevant professional experience.
+- Matching projects.
+- Genuine technical strengths.
+- Professional closing.
+
+### Recruiter communication
+
+Generate:
+
+- LinkedIn connection requests.
+- LinkedIn follow-up messages.
+- Recruiter emails.
+- WhatsApp application messages.
+- HR follow-ups.
+- Interview confirmation messages.
+- Salary discussion messages.
+- Thank-you messages.
+
+Allow tone selection:
+
+- Professional.
+- Concise.
+- Friendly.
+- Formal.
+
+Use the actual job information and my candidate profile.
+
+Do not invent recruiter names, email addresses or phone numbers.
+
+### Email integration
+
+Implement optional Gmail integration.
+
+Features:
+
+- Connect through secure OAuth.
+- Read relevant recruiter messages with permission.
+- Identify interview invitations.
+- Identify application acknowledgements.
+- Detect rejection messages.
+- Identify follow-up opportunities.
+- Extract recruiter contact details from actual emails.
+- Associate conversations with job applications.
+- Generate email replies.
+
+Never send an email without my explicit approval.
+
+Maintain an email activity log.
+
+---
+
+# PHASE 8 — APPLICATION TRACKING SYSTEM
+
+Create a complete job application management system.
+
+Each application must be linked to its original job.
+
+Application stages:
+
+1. Discovered.
+2. Shortlisted.
+3. Resume Generated.
+4. Ready to Apply.
+5. Applied.
+6. Recruiter Contacted.
+7. Assessment.
+8. Interview Scheduled.
+9. Interview Completed.
+10. Offer Received.
+11. Rejected.
+12. Withdrawn.
+
+Features:
+
+- Application date.
+- Company.
+- Job title.
+- Job URL.
+- Applied resume.
+- Cover letter.
+- Recruiter information.
+- Application status.
+- Notes.
+- Interview schedule.
+- Follow-up date.
+- Salary information.
+- Application history.
+
+Provide:
+
+- Kanban board.
+- Table view.
+- Search.
+- Filters.
+- Sorting.
+- Application timeline.
+- Follow-up reminders.
+- Interview calendar.
+
+Never automatically mark a job as applied just because its resume was generated or its application page was opened.
+
+---
+
+# PHASE 9 — RESPONSIBLE APPLICATION AUTOMATION
+
+Create an assisted application workflow.
+
+For websites that permit browser automation:
+
+- Open the actual application page.
+- Identify available form fields.
+- Populate verified profile information.
+- Attach the selected resume.
+- Attach the cover letter if required.
+- Validate the entered information.
+- Show a final review screen.
+
+Require my approval before submitting any application.
+
+Do not bypass:
+
+- CAPTCHA.
+- MFA.
+- Login restrictions.
+- Platform anti-bot controls.
+- Required human verification.
+
+When automation is not permitted or not possible, provide a direct application link and a prepared application package.
+
+Maintain application logs.
+
+Do not claim an application was submitted unless the actual submission was confirmed.
+
+---
+
+# PHASE 10 — AI INTERVIEW PREPARATION ASSISTANT
+
+For each selected job, build a personalized interview preparation module.
+
+Inputs:
+
+- Actual job description.
+- Tailored resume.
+- Verified skills.
+- Professional experience.
+- Company information from reliable sources.
+
+Generate:
+
+### Technical questions
+
+- Java.
+- OOP.
+- Collections.
+- Exception handling.
+- Multithreading.
+- Spring Boot.
+- Spring Security.
+- Hibernate.
+- JPA.
+- REST APIs.
+- SQL.
+- MySQL.
+- React.
+- JavaScript.
+- TypeScript.
+- System design.
+- Project architecture.
+
+Only include topics relevant to the target job.
+
+### HR questions
+
+- Tell me about yourself.
+- Explain your current project.
+- Why are you changing jobs?
+- What are your strengths?
+- Expected salary.
+- Notice period.
+- Career goals.
+
+### Interview simulator
+
+- One question at a time.
+- Text-based answers.
+- Optional voice input.
+- AI feedback.
+- Technical accuracy assessment.
+- Communication assessment.
+- Suggested improved answers.
+- Follow-up questions.
+- Interview readiness score.
+
+Answers must be based on my actual experience.
+
+Do not create fictional experiences and present them as mine.
+
+---
+
+# PHASE 11 — COMPANY AND RECRUITER INTELLIGENCE
+
+Build a company research module.
+
+For each job:
+
+- Company overview.
+- Official website.
+- Careers page.
+- Company location.
+- Publicly available technology information.
+- Relevant job openings.
+- Recruiter information, when publicly available.
+- Source references.
+- Research timestamp.
+
+Allow manual company research.
+
+Generate a concise company briefing before interviews.
+
+Never invent HR contact information.
+
+Clearly distinguish verified information from AI-generated analysis.
+
+---
+
+# PHASE 12 — PERSONAL AI CAREER ASSISTANT
+
+Create a central AI assistant that understands the entire application context.
+
+The assistant should be able to answer requests such as:
+
+- Find today's new Java developer jobs in Hyderabad.
+- Find full-stack jobs requiring one year of experience.
+- Show jobs with more than 80% compatibility.
+- Find jobs with published salary above ₹6 LPA.
+- Compare these five job descriptions.
+- Generate a resume for this job.
+- Improve my professional summary.
+- Find my missing technical skills.
+- Prepare me for tomorrow's interview.
+- Show companies where I have not received a response.
+- Find applications requiring follow-up.
+- Summarize today's job search.
+- Show this week's job opportunities.
+- Analyse why I am not receiving interview calls.
+- Recommend skills based on the jobs I am targeting.
+
+The assistant must access real application data through secured backend services.
+
+### AI architecture
+
+Implement an orchestrator with specialized services:
+
+1. Job Discovery Agent.
+2. Job Description Analysis Agent.
+3. Candidate Profile Agent.
+4. Job Matching Agent.
+5. Resume Generation Agent.
+6. Cover Letter Agent.
+7. Application Tracking Agent.
+8. Recruiter Communication Agent.
+9. Interview Preparation Agent.
+10. Career Strategy Agent.
+
+Use structured tool calls and validated outputs.
+
+Do not allow the LLM to directly execute unrestricted database queries or arbitrary shell commands.
+
+The AI must use actual retrieved data and explicitly state when information is unavailable.
+
+---
+
+# PHASE 13 — VECTOR DATABASE AND SEMANTIC SEARCH
+
+Implement real semantic search.
+
+Use a configurable vector storage architecture.
+
+Preferred options:
+
+- PostgreSQL with pgvector.
+- An alternative compatible vector database if justified by the existing architecture.
+
+Store embeddings for:
+
+- Candidate professional profile.
+- Resume sections.
+- Project descriptions.
+- Skills.
+- Job descriptions.
+- Job requirements.
+- Interview preparation materials.
+
+Implement:
+
+- Embedding generation.
+- Embedding persistence.
+- Similarity search.
+- Semantic retrieval.
+- Metadata filtering.
+- Duplicate detection support.
+- Re-indexing.
+- Embedding model configuration.
+
+Use Ollama locally where appropriate.
+
+Potential models:
+
+- qwen2.5.
+- nomic-embed-text.
+
+Allow cloud AI provider integrations through configuration.
+
+Never silently substitute a fixed vector or score if an embedding service is unavailable.
+
+Keep MySQL/TiDB as the primary relational database where compatible.
+
+Use database migrations rather than destructive schema changes.
+
+---
+
+# PHASE 14 — PERSONAL DASHBOARD
+
+Build a premium, professional dashboard.
+
+It must display actual database information.
+
+### Dashboard sections
+
+**Career overview**
+- Active candidate profile.
+- Current resume.
+- Preferred roles.
+- Preferred locations.
+- Job search status.
+
+**Job discovery**
+- Jobs discovered today.
+- New jobs this week.
+- Unique jobs collected.
+- Jobs shortlisted.
+- High-match jobs.
+
+**Applications**
+- Total applications.
+- Interviews scheduled.
+- Pending responses.
+- Offers received.
+- Rejections.
+- Follow-ups due.
+
+**Resume activity**
+- Resumes generated.
+- Resume versions.
+- Recent ATS analyses.
+
+**Automation**
+- Last job search.
+- Next scheduled search.
+- Source integration health.
+- Failed jobs.
+- Background worker status.
+
+**AI insights**
+- Best matching jobs.
+- Missing skills.
+- Recommended opportunities.
+- Application progress.
+
+Every number must come from actual database queries.
+
+If no records exist, show a genuine empty state such as:
+
+"No jobs collected yet. Start your first job search."
+
+Never display invented statistics.
+
+---
+
+# PHASE 15 — APPLICATION DESIGN AND USER EXPERIENCE
+
+Completely upgrade the existing UI.
+
+I want a premium, modern, professional application.
+
+Design direction:
+
+- Clean light interface.
+- White and soft neutral surfaces.
+- Subtle blue, violet and teal accents.
+- Premium typography.
+- Excellent spacing.
+- Professional dashboard.
+- Responsive design.
+- Smooth animations.
+- Clear information hierarchy.
+- Modern cards and tables.
+- Consistent iconography.
+
+Avoid:
+
+- Excessive gradients.
+- Dark-heavy interfaces.
+- Unnecessary animations.
+- Oversized empty cards.
+- Cluttered layouts.
+- Fake charts.
+- Decorative statistics.
+- Unnecessary UI elements.
+
+### Main navigation
+
+1. Dashboard.
+2. AI Career Assistant.
+3. Discover Jobs.
+4. Job Matches.
+5. Resume Studio.
+6. Applications.
+7. Interview Preparation.
+8. Companies.
+9. Recruiter Communications.
+10. Automation Centre.
+11. Career Profile.
+12. Settings.
+
+Use responsive layouts for desktop, tablet and mobile.
+
+Build reusable components and consistent design tokens.
+
+Include loading, error, empty and success states for every major feature.
+
+---
+
+# PHASE 16 — BACKEND AND API ARCHITECTURE
+
+Continue using the existing Java 21 and Spring Boot architecture unless the audit establishes a compelling reason to change it.
+
+Use:
+
+- Spring Boot.
+- Spring Security.
+- Spring Data JPA.
+- Hibernate.
+- MySQL/TiDB.
+- PostgreSQL/pgvector where needed.
+- JWT.
+- Bean Validation.
+- WebSocket or Server-Sent Events for live progress.
+- Scheduled background jobs.
+- Proper service and repository layers.
+
+Organize the backend into clear modules.
+
+Suggested modules:
+
+- auth
+- candidate
+- profile
+- resume
+- jobs
+- job-sources
+- matching
+- applications
+- interview
+- companies
+- recruiters
+- email
+- ai
+- vector
+- scheduler
+- notifications
+- analytics
+- storage
+- security
+
+Implement proper DTOs.
+
+Do not expose database entities directly through public APIs.
+
+### API requirements
+
+Create documented REST endpoints.
+
+Examples:
+
+POST /api/auth/login
+
+GET /api/dashboard/overview
+
+GET /api/jobs
+
+POST /api/jobs/search
+
+POST /api/jobs/import
+
+GET /api/jobs/{id}
+
+POST /api/jobs/{id}/analyze
+
+POST /api/jobs/{id}/generate-resume
+
+POST /api/jobs/{id}/generate-cover-letter
+
+GET /api/matches
+
+GET /api/resumes
+
+POST /api/resumes/upload
+
+POST /api/resumes/generate
+
+GET /api/applications
+
+POST /api/applications
+
+PATCH /api/applications/{id}/status
+
+GET /api/interviews
+
+POST /api/interviews/prepare
+
+GET /api/automation/status
+
+POST /api/automation/run
+
+POST /api/assistant/chat
+
+These are proposed endpoint examples. Adapt them to the actual project architecture.
+
+Provide Swagger/OpenAPI documentation.
+
+Implement pagination, filtering, sorting and consistent error responses.
+
+---
+
+# PHASE 17 — DATABASE DESIGN
+
+Design a normalized and maintainable relational database.
+
+Required entities:
+
+- Owner.
+- CandidateProfile.
+- CandidateSkill.
+- CandidateExperience.
+- CandidateProject.
+- Education.
+- Certification.
+- Resume.
+- ResumeVersion.
+- GeneratedResume.
+- Job.
+- JobSource.
+- JobSearchConfiguration.
+- JobSearchExecution.
+- JobMatch.
+- JobApplication.
+- ApplicationHistory.
+- CoverLetter.
+- Recruiter.
+- Company.
+- EmailConversation.
+- Interview.
+- InterviewQuestion.
+- InterviewSession.
+- Reminder.
+- AIConversation.
+- AIMessage.
+- Document.
+- AuditLog.
+- IntegrationConfiguration.
+
+Add appropriate:
+
+- Primary keys.
+- Foreign keys.
+- Unique constraints.
+- Indexes.
+- Timestamps.
+- Soft-delete policies where appropriate.
+- Database migrations.
+
+Ensure job deduplication and application integrity.
+
+Do not store sensitive API credentials as plain text.
+
+---
+
+# PHASE 18 — STORAGE AND DOCUMENT MANAGEMENT
+
+Implement secure storage for:
+
+- Original resumes.
+- Generated resumes.
+- Cover letters.
+- Job descriptions.
+- Interview notes.
+- Supporting documents.
+
+Use configurable local or object storage.
+
+Requirements:
+
+- Private file access.
+- File type validation.
+- File size limits.
+- Secure file names.
+- Authorization checks.
+- Download authorization.
+- File version management.
+- Cleanup policies.
+
+Do not expose personal documents through publicly accessible storage URLs.
+
+---
+
+# PHASE 19 — TESTING AND RELIABILITY
+
+Implement genuine tests.
+
+### Backend
+
+- Unit tests.
+- Repository tests.
+- Service tests.
+- Authentication tests.
+- Authorization tests.
+- Job scraping adapter tests.
+- Resume parsing tests.
+- Resume generation tests.
+- Matching engine tests.
+- Application workflow tests.
+- Integration tests.
+
+### Frontend
+
+- Component tests.
+- API integration tests.
+- Authentication flow tests.
+- Job search tests.
+- Resume builder tests.
+- Application tracking tests.
+
+### Integration testing
+
+Test actual configured integrations.
+
+If credentials are missing, report that the integration cannot be tested yet.
+
+Do not replace failed tests with mock success responses.
+
+Use test fixtures only inside isolated automated test environments. Never expose test fixtures as production application data.
+
+### Reliability
+
+- Retry failed network requests safely.
+- Add timeouts.
+- Prevent duplicate scheduled jobs.
+- Handle partial failures.
+- Log errors.
+- Monitor background workers.
+- Implement database transaction boundaries.
+- Preserve existing user data during migrations.
+
+---
+
+# PHASE 20 — DEPLOYMENT AND CONFIGURATION
+
+Prepare the application for local development and deployment.
+
+### Frontend
+
+- React.
+- TypeScript.
+- Vite.
+- Vercel-compatible build.
+
+### Backend
+
+- Java 21.
+- Spring Boot.
+- Render-compatible deployment.
+
+### Database
+
+- MySQL/TiDB as primary relational storage.
+- PostgreSQL/pgvector as a configurable vector service.
+
+### AI
+
+- Ollama local integration.
+- Configurable cloud AI providers.
+- Secure API key management.
+
+### Configuration
+
+Create:
+
+- .env.example.
+- Backend environment configuration.
+- Frontend environment configuration.
+- Database migration instructions.
+- Local setup documentation.
+- Deployment documentation.
+- Backup and recovery instructions.
+
+Never commit real credentials.
+
+Do not assume Ollama, Gmail, PostgreSQL or third-party APIs are available until their actual connections are verified.
+
+Provide an integration health page that identifies missing credentials, unreachable services and failed connections.
+
+---
+
+# PHASE 21 — STRICT DEVELOPMENT RULES
+
+These requirements are mandatory throughout development.
+
+1. Never use mock job listings.
+2. Never use simulated scraping.
+3. Never invent company information.
+4. Never fabricate salaries.
+5. Never generate fictional candidate experience.
+6. Never use hardcoded dashboard statistics.
+7. Never return fake success API responses.
+8. Never use fixed AI scores as fallbacks.
+9. Never pretend an email was sent.
+10. Never pretend an application was submitted.
+11. Never expose personal data publicly.
+12. Never automatically submit applications without approval.
+13. Never overwrite existing user data without safeguards.
+14. Never leave nonfunctional buttons.
+15. Never implement UI-only features.
+16. Never leave critical integrations disconnected.
+17. Never silently swallow errors.
+18. Never put API keys in frontend code.
+19. Never hardcode personal credentials.
+20. Never claim completion without verification.
+
+If an external service is unavailable, implement proper error handling and clearly indicate what configuration is required.
+
+A real empty state is better than fake information.
+
+---
+
+# PHASE 22 — DEVELOPMENT EXECUTION STRATEGY
+
+Work in the following order.
+
+**Stage 1:** Existing codebase audit and architecture report.
+
+**Stage 2:** Database design, migrations and secure owner authentication.
+
+**Stage 3:** Candidate profile and resume parsing.
+
+**Stage 4:** Real job source integrations and scraping engine.
+
+**Stage 5:** Job deduplication, persistence and scheduling.
+
+**Stage 6:** Job description analysis and matching.
+
+**Stage 7:** AI resume generation and PDF/DOCX export.
+
+**Stage 8:** Cover letters and recruiter communications.
+
+**Stage 9:** Application tracking and reminders.
+
+**Stage 10:** Interview preparation.
+
+**Stage 11:** AI personal assistant and orchestration.
+
+**Stage 12:** Dashboard and complete UI redesign.
+
+**Stage 13:** Security, testing and performance optimization.
+
+**Stage 14:** Deployment and operational documentation.
+
+Do not try to implement everything in one enormous untested code change.
+
+Work module by module.
+
+After each stage:
+
+- Implement the backend.
+- Implement the frontend.
+- Connect both.
+- Update database migrations.
+- Test the feature.
+- Fix build errors.
+- Verify real functionality.
+- Update documentation.
+
+Maintain a DEVELOPMENT_PROGRESS.md file with completed tasks, pending tasks, blockers and verification results.
+
+---
+
+# FINAL ACCEPTANCE CRITERIA
+
+I will consider this application complete only when I can perform the following workflow:
+
+1. Log in to my private application.
+2. Upload my actual resume.
+3. Build my verified candidate profile.
+4. Configure job titles and Hyderabad location preferences.
+5. Start a real job search.
+6. Retrieve genuine job listings from configured sources.
+7. Read original job descriptions.
+8. See duplicate jobs removed.
+9. See transparent job matching results.
+10. Select a suitable job.
+11. Generate a truthful, tailored resume.
+12. Edit and download that resume as PDF or DOCX.
+13. Generate a job-specific cover letter.
+14. Prepare recruiter communication.
+15. Track the actual application.
+16. Receive follow-up reminders.
+17. Prepare for technical and HR interviews.
+18. Ask the AI assistant questions about my actual career data.
+19. Review job-search history and integration health.
+20. Continue using the application without losing data after server restarts.
+
+The final application must be a real, secure and persistent personal career assistant.
+
+## YOUR FIRST ACTION
+
+Start by inspecting the entire repository and producing the architecture and implementation audit.
+
+Then immediately proceed with development.
+
+Do not merely return recommendations, code snippets, architecture diagrams or a list of proposed improvements.
+
+Modify the actual project files, implement the features, run the builds, execute tests, fix errors and document what has genuinely been completed.
+
+If an API key, OAuth authorization, database connection or external account permission is required, implement the integration and provide exact setup instructions rather than pretending it already works.
+
+**The final objective is a fully operational Personal AI Job Assistant that finds real opportunities, understands my professional profile, builds job-specific resumes and helps me manage my entire job-search journey.**
