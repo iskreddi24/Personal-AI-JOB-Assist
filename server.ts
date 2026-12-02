@@ -1,9 +1,9 @@
+import "dotenv/config";
 import express from "express";
 import path from "path";
 import fs from "fs";
 import multer from "multer";
-// @ts-ignore
-import pdfParse from "pdf-parse";
+import { PDFParse } from "pdf-parse";
 import { GoogleGenAI, Type } from "@google/genai";
 import { createServer as createViteServer } from "vite";
 import http from "http";
@@ -225,7 +225,9 @@ app.post("/api/resumes/upload", upload.single("file"), async (req, res) => {
 
   try {
     const dataBuffer = fs.readFileSync(req.file.path);
-    const pdfData = await pdfParse(dataBuffer);
+    const parser = new PDFParse({ data: dataBuffer });
+    const pdfData = await parser.getText();
+    await parser.destroy().catch(() => {});
     const rawText = pdfData.text || "";
 
     logAgentActivity(`Parsing extracted PDF content size: ${rawText.length} characters using Gemini API...`);
@@ -248,7 +250,7 @@ app.post("/api/resumes/upload", upload.single("file"), async (req, res) => {
     `;
 
     const modelResponse = await ai.models.generateContent({
-      model: "gemini-3.5-flash",
+      model: "gemini-4-hydrogen",
       contents: prompt,
       config: {
         responseMimeType: "application/json",
@@ -407,7 +409,7 @@ app.post("/api/jobs/match-all", async (req, res) => {
         Grade matching percentage from 0 to 100. Write ONLY the integer score. No other text.
       `;
       const response = await ai.models.generateContent({
-        model: "gemini-3.5-flash",
+        model: "gemini-4-hydrogen",
         contents: prompt,
       });
       const scoreNum = parseInt(response.text?.replace(/[^0-9]/g, "") || "75");
@@ -507,7 +509,7 @@ app.get("/api/jobs/:id/cover-letter", async (req, res) => {
       Sign off as "Siva Krishna Reddy".
     `;
     const response = await ai.models.generateContent({
-      model: "gemini-3.5-flash",
+      model: "gemini-4-hydrogen",
       contents: prompt,
     });
     res.json({ coverLetter: response.text });
@@ -528,7 +530,7 @@ app.get("/api/jobs/:id/cold-email", async (req, res) => {
       Recipient is a talent manager at ${job.company}. Subject header should stand out. Keep it very punchy and short.
     `;
     const response = await ai.models.generateContent({
-      model: "gemini-3.5-flash",
+      model: "gemini-4-hydrogen",
       contents: prompt,
     });
     res.json({ coldEmail: response.text });
@@ -549,7 +551,7 @@ app.get("/api/jobs/:id/hr-outreach", async (req, res) => {
       Suggest 2 realistic public standard directory formats and brief outreach note.
     `;
     const response = await ai.models.generateContent({
-      model: "gemini-3.5-flash",
+      model: "gemini-4-hydrogen",
       contents: prompt,
     });
     res.json({ outreach: response.text });
@@ -571,7 +573,7 @@ app.get("/api/jobs/:id/interview-prep", async (req, res) => {
       Cover Java Spring microservices REST concepts and React web state hooks.
     `;
     const response = await ai.models.generateContent({
-      model: "gemini-3.5-flash",
+      model: "gemini-4-hydrogen",
       contents: prompt,
     });
     res.json({ preparation: response.text });
@@ -690,7 +692,7 @@ app.post("/api/notifications/test-trigger", (req, res) => {
 
 // Configure Vite integration for Full Stack previews
 async function startServer() {
-  if (process.env.DISABLE_HMR === "true" || process.env.NODE_ENV === "production") {
+  if (process.env.NODE_ENV === "production") {
     const distPath = path.join(process.cwd(), "dist");
     if (fs.existsSync(distPath)) {
       app.use(express.static(distPath));
@@ -698,7 +700,6 @@ async function startServer() {
         res.sendFile(path.join(distPath, "index.html"));
       });
     } else {
-      // In development before build exists
       const vite = await createViteServer({
         server: { middlewareMode: true },
         appType: "spa",
